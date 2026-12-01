@@ -727,6 +727,10 @@ void AShiftStoreGameMode::OnAdvanceScreenKey()
 		bOfficePhoneAnswered = false;
 		bOfficePhoneRinging = false;
 		bEndingStatsComplete = true;
+		for (const TWeakObjectPtr<AShiftResidentActor>& Ptr : Residents)
+		{
+			if (AShiftResidentActor* R = Ptr.Get()) { R->ResetFirstJumpscareFlag(); }
+		}
 		SaveProgress();
 		StartNight(0);
 	}

@@ -358,5 +358,8 @@
   "[Q] YIN-YANG EYE OPEN (-Sanity)": "[Q] 陰陽眼 開放中 (-正気度)",
   "[Q] Open Yin-Yang Eye (%ds)": "[Q] 陰陽眼を開く ({0}秒)",
   "[Q] Open Yin-Yang Eye": "[Q] 陰陽眼を開く",
-  "[R] Refuse abnormal visitors — never refuse normal guests.  [Q] Open your Yin-Yang Eye if the air feels cold.": "[R] 異常な客のみ拒否せよ（普通の客は拒否厳禁）。空気が冷えたら [Q] で陰陽眼を開け。"
+  "[R] Refuse abnormal visitors — never refuse normal guests.  [Q] Open your Yin-Yang Eye if the air feels cold.": "[R] 異常な客のみ拒否せよ（普通の客は拒否厳禁）。空気が冷えたら [Q] で陰陽眼を開け。",
+  "[Tab] opens your Shift Note, [R] refuses abnormal guests, [V] cycles chores, and [Q] opens your Yin-Yang Eye.": "[Tab]で夜勤メモを開き、[R]で異常な客を断り、[V]で作業を切り替え、[Q]で陰陽眼を開く。",
+  "...I've had the Yin-Yang Eye since I was a kid. Did something happen in this building 18 years ago?": "……子供の頃から陰陽眼があるんです。18年前、この建物で何かあったのですか？",
+  "Don't believe neighborhood rumors. Just keep the store running until dawn — and don't let anyone strange stay behind the counter.": "近所の噂など信じるな。夜明けまで店を回し続けろ――そして、おかしな連中をレジの奥に入れるな。"
 }

@@ -39,9 +39,9 @@ void UShiftDialogueWidget::StartPrologue()
 		ShiftLoc::Text(TEXT("First night shift. The store is yours until 06:00.")),
 		ShiftLoc::Text(TEXT("Keep the shelves full, serve every customer, and clean up before dawn.")),
 		ShiftLoc::Text(TEXT("WASD to move, mouse to look, E to interact or hold for chores.")),
-		ShiftLoc::Text(TEXT("Tab shows your task, R opens the rules, Esc pauses.")),
-		ShiftLoc::Text(TEXT("...What if the lights go out?")),
-		ShiftLoc::Text(TEXT("Then don't argue with what walks in. Find what it wants and bring it to the register."))
+		ShiftLoc::Text(TEXT("[Tab] opens your Shift Note, [R] refuses abnormal guests, [V] cycles chores, and [Q] opens your Yin-Yang Eye.")),
+		ShiftLoc::Text(TEXT("...I've had the Yin-Yang Eye since I was a kid. Did something happen in this building 18 years ago?")),
+		ShiftLoc::Text(TEXT("Don't believe neighborhood rumors. Just keep the store running until dawn — and don't let anyone strange stay behind the counter."))
 	};
 
 	LineIndex = 0;

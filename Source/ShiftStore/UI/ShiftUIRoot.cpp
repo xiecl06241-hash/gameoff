@@ -18,13 +18,7 @@ void UShiftRootWidget::NativeConstruct()
 
 	if (LogoLayer)
 	{
-		LogoLayer->SetVisibility(ESlateVisibility::Visible);
-		GetWorld()->GetTimerManager().SetTimer(
-			LogoHideTimer, this, &UShiftRootWidget::HideLogo, 3.2f, false);
-	}
-	else if (Title)
-	{
-		Title->ShowLanguagePopupOnce();
+		LogoLayer->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
 	Refresh();
@@ -35,11 +29,6 @@ void UShiftRootWidget::HideLogo()
 	if (LogoLayer)
 	{
 		LogoLayer->SetVisibility(ESlateVisibility::Collapsed);
-	}
-
-	if (Title)
-	{
-		Title->ShowLanguagePopupOnce();
 	}
 }
 

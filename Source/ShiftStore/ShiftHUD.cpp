@@ -254,11 +254,18 @@ void AShiftHUD::DrawHUD()
 		const bool bPaused = PC && PC->IsPauseMenuOpen();
 		if (bUMGScreen || bPaused)
 		{
-			if (!bPaused && GM && (GM->Phase == EShiftPhase::Working || GM->Phase == EShiftPhase::Cleanup) && Canvas)
+			if (!bPaused && GM && Canvas)
 			{
-				AShiftPlayerCharacter* Player = Cast<AShiftPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
-				DrawTaskGuidance(GM, Player);
-				DrawScreenOverlays(GM, Player, Canvas->ClipX, Canvas->ClipY);
+				if (GM->Phase == EShiftPhase::Working || GM->Phase == EShiftPhase::Cleanup)
+				{
+					AShiftPlayerCharacter* Player = Cast<AShiftPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+					DrawTaskGuidance(GM, Player);
+					DrawScreenOverlays(GM, Player, Canvas->ClipX, Canvas->ClipY);
+				}
+				else if (GM->Phase == EShiftPhase::Title && GM->bHasSavedProgress)
+				{
+					DrawCenteredText(ShiftLoc::Format(TEXT("[C] Continue Saved Game — %s"), { GM->CurrentNightSpec().Title }), Canvas->ClipY * 0.88f, MinimalHorror::WarmAmber, 1.05f);
+				}
 			}
 			return;
 		}
