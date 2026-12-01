@@ -1248,6 +1248,14 @@ void AShiftPlayerCharacter::OnThrowStarted(const FInputActionValue&)
     {
         return;
     }
+    // [Q] is reserved for opening the Yin-Yang Eye; ignore IMC_Gameplay's legacy Q -> IA_Throw mapping.
+    if (APlayerController* PC = Cast<APlayerController>(GetController()))
+    {
+        if (PC->IsInputKeyDown(EKeys::Q) && !PC->IsInputKeyDown(EKeys::F) && !PC->IsInputKeyDown(EKeys::RightMouseButton))
+        {
+            return;
+        }
+    }
 
     bThrowHeld = true;
     bThrowPressed = true;
@@ -1268,6 +1276,11 @@ void AShiftPlayerCharacter::OnDrop(const FInputActionValue&)
 void AShiftPlayerCharacter::OnTask(const FInputActionValue&)
 {
     if (!CanAcceptGameplayInput())
+    {
+        return;
+    }
+    // [Tab] is reserved for the pocket Shift Note; [V] and gamepad shoulder cycle guided tasks.
+    if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->IsInputKeyDown(EKeys::Tab))
     {
         return;
     }
@@ -1296,20 +1309,18 @@ void AShiftPlayerCharacter::OnPause(const FInputActionValue&)
 
 void AShiftPlayerCharacter::OnRules(const FInputActionValue&)
 {
-    const AShiftStoreGameMode* GM = GetWorld()
-        ? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>()
-        : nullptr;
-
-    if (!GM || (GM->Phase != EShiftPhase::Working && GM->Phase != EShiftPhase::Cleanup))
+    if (!CanAcceptGameplayInput())
+    {
+        return;
+    }
+    // [R] is reserved for actively refusing disguised customers; ignore legacy R -> IA_Rules mapping.
+    if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->IsInputKeyDown(EKeys::R))
     {
         return;
     }
 
-    if (APlayerController* PC = Cast<APlayerController>(GetController()))
+    if (AShiftStoreGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>() : nullptr)
     {
-        if (AShiftHUD* HUD = Cast<AShiftHUD>(PC->GetHUD()))
-        {
-            HUD->ToggleRules();
-        }
+        GM->ToggleRuleNote();
     }
 }

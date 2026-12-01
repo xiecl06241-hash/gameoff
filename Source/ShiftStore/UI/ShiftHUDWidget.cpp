@@ -234,7 +234,8 @@ void UShiftHUDWidget::Refresh(AShiftStoreGameMode* GM, AShiftPlayerCharacter* Pl
 		}
 
 		// --- Crosshair / interaction prompt ---
-		const bool bHasPrompt = !Player->CrosshairPrompt.IsEmpty();
+		const bool bNoteBlockingView = GM->bArchiveReaderOpen || GM->RuleNoteRaiseAlpha > 0.45f;
+		const bool bHasPrompt = !bNoteBlockingView && !Player->CrosshairPrompt.IsEmpty();
 		const bool bGrabbed = Player->IsGrabbed();
 		SetTextIfChanged(PromptText, bHasPrompt
 			? ShiftLoc::Text(Player->CrosshairPrompt)
@@ -246,7 +247,7 @@ void UShiftHUDWidget::Refresh(AShiftStoreGameMode* GM, AShiftPlayerCharacter* Pl
 		}
 		if (CrosshairDot)
 		{
-			CrosshairDot->SetVisibility(bHasPrompt ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+			CrosshairDot->SetVisibility((bNoteBlockingView || bHasPrompt) ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 		}
 
 		const float Hold = bGrabbed ? Player->StruggleProgress : Player->HoldProgress;
@@ -297,13 +298,16 @@ void UShiftHUDWidget::Refresh(AShiftStoreGameMode* GM, AShiftPlayerCharacter* Pl
 void UShiftHUDWidget::RefreshRules(AShiftStoreGameMode* GM, bool bShifted)
 {
 	const bool bCorrupted = GM->NightIndex >= 2 && (GM->HasActiveAnomaly() || bShifted);
+	const int32 RuleCount = GM->ActiveRuleCount();
 
-	SetTextIfChanged(RulesTitle, ShiftLoc::Text(TEXT("SHIFT RULES — Observe Customer Before Handing:")));
-	SetTextIfChanged(RuleText1, ShiftLoc::Text(TEXT("1. Tilted head / stares wall -> Hand [PANTRY Tomato Soup]")));
-	SetTextIfChanged(RuleText2, ShiftLoc::Text(TEXT("2. Red eye glare & light flicker -> Hand [DAILY Whole Milk]")));
-	SetTextIfChanged(RuleText3, ShiftLoc::Text(TEXT("3. Feet floating off floor -> Hand [MORNING Bread]")));
+	SetTextIfChanged(RulesTitle, ShiftLoc::Text(TEXT("NIGHT SHIFT NOTE")));
+	SetTextIfChanged(RuleText1, ShiftLoc::Text(TEXT("1. Tilted head / staring blankly -> Not human. Press [R] to refuse service immediately.")));
+	SetTextIfChanged(RuleText2, RuleCount >= 2 ? ShiftLoc::Text(TEXT("2. Red eye glare & flickering light -> Not human. Press [R] to refuse service immediately.")) : FString());
+	SetTextIfChanged(RuleText3, RuleCount >= 3 ? ShiftLoc::Text(TEXT("3. Feet floating silently off the floor -> Not human. Press [R] to refuse service immediately.")) : FString());
 	SetTextIfChanged(CorruptionText, ShiftLoc::Text(TEXT("[! SIGNAL CORRUPTED — FIX ANOMALY !]")));
 
+	if (RuleText2) { RuleText2->SetVisibility(RuleCount >= 2 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	if (RuleText3) { RuleText3->SetVisibility(RuleCount >= 3 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
 	if (RulesTitle)
 	{
 		RulesTitle->SetColorAndOpacity(FSlateColor(bCorrupted ? BloodBright : Candle));
@@ -332,18 +336,25 @@ void UShiftHUDWidget::RefreshObjective(AShiftStoreGameMode* GM, AShiftPlayerChar
 		if (Customer->IsMonsterActive())
 		{
 			bEntityAlert = true;
-			Add(ShiftLoc::Text(TEXT("!! ABNORMAL ENTITY IN STORE !!")), BloodBright);
-			Add(ShiftLoc::Format(TEXT("Demand: Find [%s] (Red Glow)"),
-				{ FString(ShiftData::ProductLabel(Customer->Spec.MonsterSku)) }), Candle);
-			Add(ShiftLoc::Text(TEXT("-> Deliver it to the Checkout Register!")), Bone);
-			Add(ShiftLoc::Text(TEXT("Shelves swapped stock! Corridor Breaker [E] restores light 10s.")), Ash);
+			const bool bCarryingRelic = Player && Player->HeldItem.IsValid() && Player->HeldItem->bLostItem;
+			Add(ShiftLoc::Text(TEXT("!! ENTITY HUNTING YOU !!")), BloodBright);
+			if (!bCarryingRelic)
+			{
+				Add(ShiftLoc::Text(TEXT("1/2  Follow the cyan beacon — grab the Cursed Relic [E]")), FLinearColor(0.32f, 0.96f, 0.82f, 0.98f));
+				Add(ShiftLoc::Text(TEXT("[Shift] Sprint  ·  [Q] Reality Snap (stuns entity 1.2s)")), Bone);
+			}
+			else
+			{
+				Add(ShiftLoc::Text(TEXT("2/2  Run to the Ancestral Shrine (Counter) and press [E] to offer it!")), Candle);
+				Add(ShiftLoc::Text(TEXT("[Shift] Sprint  ·  [Q] Reality Snap if cornered")), Bone);
+			}
 		}
 		else if (Customer->State == ECustomerState::WaitingForHelp)
 		{
 			Add(ShiftLoc::Format(TEXT("* Customer Help: Bring [%s]"),
 				{ FString(ShiftData::ProductLabel(Customer->Spec.WantedSku)) }), Candle);
 			Add(ShiftLoc::Text(TEXT("Take the product from a shelf, then press [E] on the customer.")), Bone);
-			Add(ShiftLoc::Text(TEXT("Check SHIFT RULES (Bottom-Left): Observe posture before handing!")), Warn);
+			Add(ShiftLoc::Text(TEXT("Press [Tab] to check Shift Note — press [R] to refuse if abnormal!")), Warn);
 		}
 		else if (Customer->State == ECustomerState::WaitingAtCheckout)
 		{
@@ -438,7 +449,7 @@ void UShiftHUDWidget::RefreshObjective(AShiftStoreGameMode* GM, AShiftPlayerChar
 			}
 			if (GM->ActiveTasks.Num() > 1)
 			{
-				Add(ShiftLoc::Text(TEXT("[TAB] Next chore")), Ash);
+				Add(ShiftLoc::Text(TEXT("[V] Next chore")), Ash);
 			}
 		}
 		else if (const int32 Loose = GM->Phase == EShiftPhase::Cleanup ? GM->CountLooseMerchandise() : 0; Loose > 0)
@@ -449,6 +460,33 @@ void UShiftHUDWidget::RefreshObjective(AShiftStoreGameMode* GM, AShiftPlayerChar
 		else
 		{
 			Add(ShiftLoc::Text(TEXT("Waiting for the next customer.")), Ash);
+		}
+	}
+
+	if (!bEntityAlert)
+	{
+		Add(GM->bHasBrassKey
+			? ShiftLoc::Format(TEXT("ARCHIVES: %d / %d  |  BRASS KEY"), { LexToString(GM->GetCollectedClueCount()), LexToString(AShiftStoreGameMode::TotalStoryClues) })
+			: ShiftLoc::Format(TEXT("ARCHIVES: %d / %d"), { LexToString(GM->GetCollectedClueCount()), LexToString(AShiftStoreGameMode::TotalStoryClues) }),
+			GM->GetCollectedClueCount() >= AShiftStoreGameMode::TotalStoryClues ? Candle : FLinearColor(0.76f, 0.86f, 0.82f, 0.90f));
+		if (GM->Director)
+		{
+			if (GM->Director->IsPlayerPhaseShifted())
+			{
+				Add(ShiftLoc::Text(TEXT("[Q] YIN-YANG EYE OPEN (-Sanity)")), BloodBright);
+			}
+			else if (GM->Director->PlayerPhaseCooldownRemaining() > 0.5f)
+			{
+				Add(ShiftLoc::Format(TEXT("[Q] Open Yin-Yang Eye (%ds)"), { LexToString(FMath::CeilToInt(GM->Director->PlayerPhaseCooldownRemaining())) }), Ash);
+			}
+			else
+			{
+				Add(ShiftLoc::Text(TEXT("[Q] Open Yin-Yang Eye")), Bone);
+			}
+		}
+		if (const FString Lead = GM->GetInvestigationLead(); !Lead.IsEmpty())
+		{
+			Add(Lead, GM->bOfficePhoneRinging ? BloodBright : FLinearColor(0.45f, 0.90f, 0.82f, 0.94f));
 		}
 	}
 

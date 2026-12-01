@@ -237,7 +237,7 @@ void AShiftHUD::DrawHUD()
 
 	if (bUseUMG)
 	{
-		const AShiftStoreGameMode* GM = GetWorld()
+		AShiftStoreGameMode* GM = GetWorld()
 			? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>()
 			: nullptr;
 		const AShiftPlayerController* PC = Cast<AShiftPlayerController>(PlayerOwner);
@@ -254,6 +254,12 @@ void AShiftHUD::DrawHUD()
 		const bool bPaused = PC && PC->IsPauseMenuOpen();
 		if (bUMGScreen || bPaused)
 		{
+			if (!bPaused && GM && (GM->Phase == EShiftPhase::Working || GM->Phase == EShiftPhase::Cleanup) && Canvas)
+			{
+				AShiftPlayerCharacter* Player = Cast<AShiftPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+				DrawTaskGuidance(GM, Player);
+				DrawScreenOverlays(GM, Player, Canvas->ClipX, Canvas->ClipY);
+			}
 			return;
 		}
 	}
@@ -548,6 +554,13 @@ void AShiftHUD::DrawHUD()
 
 	DrawTaskGuidance(GM, Player);
 	DrawSubtitle(GM);
+	DrawScreenOverlays(GM, Player, W, H);
+	DrawLocalizedText(TEXT("[Esc] Pause"), FLinearColor(0.65f, 0.63f, 0.58f, 0.52f), W - 118.f, H - 32.f, Font, 0.78f, 108.f);
+}
+
+void AShiftHUD::DrawScreenOverlays(AShiftStoreGameMode* GM, AShiftPlayerCharacter* Player, float W, float H)
+{
+	if (!GM || !Canvas) { return; }
 	if (GM->RuleNoteRaiseAlpha > 0.01f)
 	{
 		DrawRuleNoteOverlay(GM);
@@ -579,7 +592,6 @@ void AShiftHUD::DrawHUD()
 	{
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, Player->ResidentBlackoutAlpha), 0.f, 0.f, W, H);
 	}
-	DrawLocalizedText(TEXT("[Esc] Pause"), FLinearColor(0.65f, 0.63f, 0.58f, 0.52f), W - 118.f, H - 32.f, Font, 0.78f, 108.f);
 }
 
 TArray<FString> AShiftHUD::WrapText(const FString& Str, float Width, float Scale, int32 MaxLines) const

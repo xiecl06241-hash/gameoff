@@ -80,13 +80,12 @@ def main():
 
     add_mapping(imc, actions["Throw"], "F")
     add_mapping(imc, actions["Throw"], "RightMouseButton")
-    add_mapping(imc, actions["Throw"], "Q")
     add_mapping(imc, actions["Throw"], "Gamepad_RightTrigger")
 
     add_mapping(imc, actions["Drop"], "G")
     add_mapping(imc, actions["Drop"], "Gamepad_DPad_Down")
 
-    add_mapping(imc, actions["Task"], "Tab")
+    add_mapping(imc, actions["Task"], "V")
     add_mapping(imc, actions["Task"], "Gamepad_LeftShoulder")
 
     add_mapping(imc, actions["Sprint"], "LeftShift")
@@ -95,7 +94,7 @@ def main():
     add_mapping(imc, actions["Pause"], "Escape")
     add_mapping(imc, actions["Pause"], "Gamepad_Special_Right")
 
-    add_mapping(imc, actions["Rules"], "R")
+    add_mapping(imc, actions["Rules"], "Tab")
     add_mapping(imc, actions["Rules"], "Gamepad_Special_Left")
 
     # Ensure pause can close with the same input while the world is paused.
