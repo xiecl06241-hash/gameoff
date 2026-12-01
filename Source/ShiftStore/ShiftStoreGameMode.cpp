@@ -20,6 +20,7 @@
 #include "Components/TextRenderComponent.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "Misc/FileHelper.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "GameFramework/PlayerController.h"
@@ -168,7 +169,15 @@ bool AShiftStoreGameMode::PlayExternalOrSynthesizedCue(const FString& WavFileNam
 AShiftStoreGameMode::AShiftStoreGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
 	DefaultPawnClass = AShiftPlayerCharacter::StaticClass();
+	static ConstructorHelpers::FClassFinder<APawn> PlayerPawnBP(
+		TEXT("/Game/ShiftStore/Blueprints/BP_ShiftPlayerCharacter"));
+	if (PlayerPawnBP.Class)
+	{
+		DefaultPawnClass = PlayerPawnBP.Class;
+	}
+
 	PlayerControllerClass = AShiftPlayerController::StaticClass();
 	HUDClass = AShiftHUD::StaticClass();
 }
@@ -240,14 +249,20 @@ void AShiftStoreGameMode::BeginPlay()
 		return;
 	}
 	bHasSavedProgress = LoadProgress();
+
 	if (FParse::Param(*CmdLine, TEXT("ShiftAutoStart")))
 	{
 		StartNight(NightIndex);
 		Phase = EShiftPhase::Working;
 	}
-	else
+	else if (bAutomatedSession)
 	{
 		OpenLanguageSelection();
+	}
+	else
+	{
+		Phase = EShiftPhase::Title;
+		SelectedLanguage = ShiftLoc::CurrentLanguage();
 	}
 	if (FParse::Param(*CmdLine, TEXT("ShiftFeedbackTest")) || FParse::Param(*CmdLine, TEXT("ShiftPlaythroughTest")))
 	{

@@ -9,6 +9,8 @@
 #include "ShiftCustomer.h"
 #include "ShiftDirector.h"
 #include "ShiftItem.h"
+#include "UI/ShiftUIRoot.h"
+#include "Blueprint/UserWidget.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
@@ -17,6 +19,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraComponent.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Components/SlateWrapperTypes.h"
 
 namespace MinimalHorror
 {
@@ -33,6 +36,11 @@ AShiftHUD::AShiftHUD()
 	static ConstructorHelpers::FObjectFinder<UFont> SC(TEXT("/Game/ShiftStore/Fonts/NotoSansCJKsc-Regular_Font.NotoSansCJKsc-Regular_Font"));
 	static ConstructorHelpers::FObjectFinder<UFont> JP(TEXT("/Game/ShiftStore/Fonts/NotoSansCJKjp-Regular_Font.NotoSansCJKjp-Regular_Font"));
 	static ConstructorHelpers::FObjectFinder<UFont> TC(TEXT("/Game/ShiftStore/Fonts/NotoSansCJKtc-Regular_Font.NotoSansCJKtc-Regular_Font"));
+	static ConstructorHelpers::FClassFinder<UShiftRootWidget> RootClass(
+		TEXT("/Game/ShiftStore/UI/WBP_ShiftRoot"));
+	if(RootClass.Class){
+		RootWidgetClass = RootClass.Class;
+	}
 	ChineseFont = SC.Object;
 	JapaneseFont = JP.Object;
 	TraditionalChineseFont = TC.Object;
@@ -196,9 +204,60 @@ void AShiftHUD::DrawCenteredText(const FString& Str, float Y, FLinearColor Color
 	DrawText(Text, Color, X, Y, Font, Scale);
 }
 
+void AShiftHUD::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if(!bUseUMG || !RootWidgetClass)
+	{
+		bUseUMG = false;
+		return;
+	}
+	APlayerController* PC = GetOwningPlayerController();
+	if(!PC)
+	{
+		bUseUMG = false;
+		return;
+	}
+
+	RootWidget = CreateWidget<UShiftRootWidget>(PC,RootWidgetClass);
+	if(!RootWidget)
+	{
+		bUseUMG = false;
+		return;
+	}
+
+	RootWidget->AddToViewport();
+	RootWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+}
+
 void AShiftHUD::DrawHUD()
 {
 	Super::DrawHUD();
+
+	if (bUseUMG)
+	{
+		const AShiftStoreGameMode* GM = GetWorld()
+			? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>()
+			: nullptr;
+		const AShiftPlayerController* PC = Cast<AShiftPlayerController>(PlayerOwner);
+
+		const bool bUMGNightIntro =
+			GM && GM->Phase == EShiftPhase::NightIntro && GM->NightIndex == 0;
+
+		const bool bUMGScreen = GM && (
+			GM->Phase == EShiftPhase::Working ||
+			GM->Phase == EShiftPhase::Cleanup ||
+			GM->Phase == EShiftPhase::Title ||
+			bUMGNightIntro);
+
+		const bool bPaused = PC && PC->IsPauseMenuOpen();
+		if (bUMGScreen || bPaused)
+		{
+			return;
+		}
+	}
+
 	if (!Canvas) { return; }
 
 	AShiftStoreGameMode* GM = GetWorld()->GetAuthGameMode<AShiftStoreGameMode>();
@@ -961,4 +1020,12 @@ void AShiftHUD::DrawArchiveReaderOverlay(AShiftStoreGameMode* GM)
 	float TW = 0.f, TH = 0.f;
 	GetTextSize(CloseHint, TW, TH, Font, 0.92f);
 	DrawText(CloseHint, InkMuted, X + (CardW - TW) * 0.5f, Y + CardH - 46.f, Font, 0.92f);
+}
+
+void AShiftHUD::ToggleRules()
+{
+    if (RootWidget)
+    {
+        RootWidget->ToggleRules();
+    }
 }
