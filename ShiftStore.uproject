@@ -8,6 +8,11 @@
       "Name": "ShiftStore",
       "Type": "Runtime",
       "LoadingPhase": "Default"
+    },
+    {
+      "Name": "ShiftStoreTests",
+      "Type": "Developer",
+      "LoadingPhase": "PostEngineInit"
     }
   ],
   "Plugins": [

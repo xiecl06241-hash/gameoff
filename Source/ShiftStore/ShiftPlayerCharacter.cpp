@@ -16,6 +16,9 @@
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "InputCoreTypes.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputActionValue.h"
 
 AShiftPlayerCharacter::AShiftPlayerCharacter()
 {
@@ -70,11 +73,78 @@ void AShiftPlayerCharacter::BeginPlay()
 		FInputModeGameOnly Mode;
 		PC->SetInputMode(Mode);
 	}
+	if (ULocalPlayer* LocalPlayer = PC->GetLocalPlayer())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem =
+			ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
+		{
+			if (GameplayContext)
+			{
+				Subsystem->AddMappingContext(GameplayContext, 0);
+			}
+		}
+	}
 }
 
 void AShiftPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
-	Super::SetupPlayerInputComponent(PlayerInputComponent);
+    Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+    UEnhancedInputComponent* EIC = Cast<UEnhancedInputComponent>(PlayerInputComponent);
+    if (!EIC)
+    {
+        return;
+    }
+
+    if (MoveAction)
+    {
+        EIC->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AShiftPlayerCharacter::OnMove);
+        EIC->BindAction(MoveAction, ETriggerEvent::Completed, this, &AShiftPlayerCharacter::OnMoveCompleted);
+    }
+
+    if (LookMouseAction)
+    {
+        EIC->BindAction(LookMouseAction, ETriggerEvent::Triggered, this, &AShiftPlayerCharacter::OnLookMouse);
+    }
+    if (LookGamepadAction)
+    {
+        EIC->BindAction(LookGamepadAction, ETriggerEvent::Triggered, this, &AShiftPlayerCharacter::OnLookGamepad);
+    }
+
+    if (InteractAction)
+    {
+        EIC->BindAction(InteractAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnInteractStarted);
+        EIC->BindAction(InteractAction, ETriggerEvent::Completed, this, &AShiftPlayerCharacter::OnInteractCompleted);
+    }
+    if (ThrowAction)
+    {
+        EIC->BindAction(ThrowAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnThrowStarted);
+        EIC->BindAction(ThrowAction, ETriggerEvent::Completed, this, &AShiftPlayerCharacter::OnThrowCompleted);
+    }
+
+    if (DropAction)
+    {
+        EIC->BindAction(DropAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnDrop);
+    }
+    if (TaskAction)
+    {
+        EIC->BindAction(TaskAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnTask);
+    }
+
+    if (SprintAction)
+    {
+        EIC->BindAction(SprintAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnSprintStarted);
+        EIC->BindAction(SprintAction, ETriggerEvent::Completed, this, &AShiftPlayerCharacter::OnSprintCompleted);
+    }
+
+    if (PauseAction)
+    {
+        EIC->BindAction(PauseAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnPause);
+    }
+    if (RulesAction)
+    {
+        EIC->BindAction(RulesAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnRules);
+    }
 }
 
 void AShiftPlayerCharacter::OnGrabbedByMonster(AShiftCustomer* Monster, bool bUnseenAmbush)
@@ -252,10 +322,19 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 
 	UpdateGrabCamera(DeltaSeconds);
 
+	auto ResetTransientInput = [this]()
+	{
+		MoveInput = FVector2D::ZeroVector;
+		bSprintHeld = false;
+		bInteractHeld = false;
+		bInteractPressed = false;
+		bThrowHeld = false;
+		bThrowPressed = false;
+	};
+
 	if (AShiftPlayerController* ShiftPC = Cast<AShiftPlayerController>(PC); ShiftPC && ShiftPC->BlocksGameplayInput())
 	{
-		bPrevInteractDown = false;
-		bPrevThrowDown = false;
+		ResetTransientInput();
 		return;
 	}
 
@@ -267,10 +346,14 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 				|| GM->Phase == EShiftPhase::LanguageSelection
 				|| (GM->Phase == EShiftPhase::NightIntro && GM->NightIndex == 0)))
 		{
-			bPrevInteractDown = false;
-			bPrevThrowDown = false;
+			ResetTransientInput();
 			return;
 		}
+	}
+
+	if (!CanAcceptGameplayInput())
+	{
+		ResetTransientInput();
 	}
 
 	if (GM->Phase == EShiftPhase::LanguageSelection)
@@ -348,36 +431,22 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 
-	if (PC->WasInputKeyJustPressed(EKeys::Tab)) { GM->CycleGuidedTask(); }
-
-	// Mouse look
-	if (!IsGrabbed())
-	{
-		float MouseX = 0.f, MouseY = 0.f;
-		PC->GetInputMouseDelta(MouseX, MouseY);
-		ApplyMouseLook(MouseX, MouseY);
-
-		// Arrow key look fallback for accessibility / headless testing
-		if (PC->IsInputKeyDown(EKeys::Left))  { AddControllerYawInput(-70.f * DeltaSeconds); }
-		if (PC->IsInputKeyDown(EKeys::Right)) { AddControllerYawInput(70.f * DeltaSeconds); }
-		if (PC->IsInputKeyDown(EKeys::Up))    { AddControllerPitchInput(-50.f * DeltaSeconds); }
-		if (PC->IsInputKeyDown(EKeys::Down))  { AddControllerPitchInput(50.f * DeltaSeconds); }
-	}
-
 	// Movement & [Shift] Sprint (disabled while grabbed by a monster)
 	if (!IsGrabbed())
 	{
-		FVector Fwd = GetActorForwardVector(); Fwd.Z = 0.f; Fwd.Normalize();
-		FVector Right = GetActorRightVector(); Right.Z = 0.f; Right.Normalize();
+		const bool bMovingInput = !MoveInput.IsNearlyZero();
 
-		bool bMovingInput = false;
-		if (PC->IsInputKeyDown(EKeys::W)) { AddMovementInput(Fwd, 1.f); bMovingInput = true; }
-		if (PC->IsInputKeyDown(EKeys::S)) { AddMovementInput(Fwd, -1.f); bMovingInput = true; }
-		if (PC->IsInputKeyDown(EKeys::D)) { AddMovementInput(Right, 1.f); bMovingInput = true; }
-		if (PC->IsInputKeyDown(EKeys::A)) { AddMovementInput(Right, -1.f); bMovingInput = true; }
+		if (bMovingInput)
+		{
+			const FRotator YawRotation(0.f, PC->GetControlRotation().Yaw, 0.f);
+			const FVector MoveForward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+			const FVector MoveRight = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
 
-		const bool bShiftKey = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
-		bIsSprinting = bShiftKey && bMovingInput && Stamina > 1.f;
+			AddMovementInput(MoveForward, MoveInput.Y);
+			AddMovementInput(MoveRight, MoveInput.X);
+		}
+
+		bIsSprinting = bSprintHeld && bMovingInput && Stamina > 1.f;
 
 		if (bIsSprinting)
 		{
@@ -410,18 +479,12 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 		bIsSprinting = false;
 	}
 
-	const bool bInteractDown = PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::LeftMouseButton);
-	const bool bInteractJust = bInteractDown && !bPrevInteractDown;
-	bPrevInteractDown = bInteractDown;
+	const bool bInteractDown = bInteractHeld;
+	const bool bInteractJust = bInteractPressed;
+	bInteractPressed = false;
 
-	const bool bThrowDown = PC->IsInputKeyDown(EKeys::F) || PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->IsInputKeyDown(EKeys::Q);
-	const bool bThrowJust = bThrowDown && !bPrevThrowDown;
-	bPrevThrowDown = bThrowDown;
-
-	if (PC->WasInputKeyJustPressed(EKeys::G))
-	{
-		DropHeldItem();
-	}
+	const bool bThrowJust = bThrowPressed;
+	bThrowPressed = false;
 
 	// Struggle mechanics when grabbed
 	if (AShiftCustomer* Monster = GrabbingMonster.Get())
@@ -828,4 +891,142 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 			}
 		}
 	}
+}
+bool AShiftPlayerCharacter::CanAcceptGameplayInput() const
+{
+    AShiftPlayerController* PC =
+        Cast<AShiftPlayerController>(GetController());
+
+    const AShiftStoreGameMode* GM = GetWorld()
+        ? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>()
+        : nullptr;
+
+    return PC
+        && !PC->BlocksGameplayInput()
+        && GM
+        && (GM->Phase == EShiftPhase::Working
+            || GM->Phase == EShiftPhase::Cleanup);
+}
+void AShiftPlayerCharacter::OnMove(const FInputActionValue& Value)
+{
+    if (!CanAcceptGameplayInput())
+    {
+        MoveInput = FVector2D::ZeroVector;
+        return;
+    }
+
+    MoveInput = Value.Get<FVector2D>();
+}
+
+void AShiftPlayerCharacter::OnMoveCompleted(const FInputActionValue&)
+{
+    MoveInput = FVector2D::ZeroVector;
+}
+void AShiftPlayerCharacter::OnLookMouse(const FInputActionValue& Value)
+{
+    if (!CanAcceptGameplayInput() || IsGrabbed())
+    {
+        return;
+    }
+
+    const FVector2D Delta = Value.Get<FVector2D>();
+    ApplyMouseLook(Delta.X, Delta.Y);
+}
+
+void AShiftPlayerCharacter::OnLookGamepad(const FInputActionValue& Value)
+{
+    if (!CanAcceptGameplayInput() || IsGrabbed())
+    {
+        return;
+    }
+
+    const FVector2D Delta = Value.Get<FVector2D>() * GamepadLookScale;
+    ApplyMouseLook(Delta.X, Delta.Y);
+}
+void AShiftPlayerCharacter::OnInteractStarted(const FInputActionValue&)
+{
+    if (!CanAcceptGameplayInput())
+    {
+        return;
+    }
+
+    bInteractHeld = true;
+    bInteractPressed = true;
+}
+
+void AShiftPlayerCharacter::OnInteractCompleted(const FInputActionValue&)
+{
+    bInteractHeld = false;
+}
+
+void AShiftPlayerCharacter::OnThrowStarted(const FInputActionValue&)
+{
+    if (!CanAcceptGameplayInput())
+    {
+        return;
+    }
+
+    bThrowHeld = true;
+    bThrowPressed = true;
+}
+
+void AShiftPlayerCharacter::OnThrowCompleted(const FInputActionValue&)
+{
+    bThrowHeld = false;
+}
+void AShiftPlayerCharacter::OnDrop(const FInputActionValue&)
+{
+    if (CanAcceptGameplayInput())
+    {
+        DropHeldItem();
+    }
+}
+
+void AShiftPlayerCharacter::OnTask(const FInputActionValue&)
+{
+    if (!CanAcceptGameplayInput())
+    {
+        return;
+    }
+
+    if (AShiftStoreGameMode* GM = GetWorld()->GetAuthGameMode<AShiftStoreGameMode>())
+    {
+        GM->CycleGuidedTask();
+    }
+}
+void AShiftPlayerCharacter::OnSprintStarted(const FInputActionValue&)
+{
+    bSprintHeld = CanAcceptGameplayInput();
+}
+
+void AShiftPlayerCharacter::OnSprintCompleted(const FInputActionValue&)
+{
+    bSprintHeld = false;
+}
+void AShiftPlayerCharacter::OnPause(const FInputActionValue&)
+{
+    if (AShiftPlayerController* PC = Cast<AShiftPlayerController>(GetController()))
+    {
+        PC->TogglePauseMenu();
+    }
+}
+
+void AShiftPlayerCharacter::OnRules(const FInputActionValue&)
+{
+    const AShiftStoreGameMode* GM = GetWorld()
+        ? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>()
+        : nullptr;
+
+    if (!GM || (GM->Phase != EShiftPhase::Working && GM->Phase != EShiftPhase::Cleanup))
+    {
+        return;
+    }
+
+    if (APlayerController* PC = Cast<APlayerController>(GetController()))
+    {
+        if (AShiftHUD* HUD = Cast<AShiftHUD>(PC->GetHUD()))
+        {
+            HUD->ToggleRules();
+        }
+    }
 }

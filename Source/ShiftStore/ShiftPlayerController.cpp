@@ -78,9 +78,9 @@ void AShiftPlayerController::ReleaseMenuMouse()
 void AShiftPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
-	// The controller still processes these bindings while the world is paused.
-	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AShiftPlayerController::TogglePauseMenu).bExecuteWhenPaused = true;
-	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AShiftPlayerController::ToggleRules);
+	// Enhanced Input owns pause/rules through IA_Pause / IA_Rules.
+	// The old raw Esc/R bindings were removed to avoid double toggles.
+	// Pause-menu navigation keys (Up/Down/Enter/mouse) remain below.
 	for (const FKey Key : {EKeys::Up, EKeys::W})
 	{
 		InputComponent->BindKey(Key, IE_Pressed, this, &AShiftPlayerController::PreviousPauseAction).bExecuteWhenPaused = true;
