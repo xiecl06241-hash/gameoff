@@ -90,7 +90,7 @@
     "test_slot_cleaned": true,
     "forced_failure": false
   },
-  "test_save_slot": "ShiftStoreSelfTest_0CFA75C740FA766B3962D88AAB5BCB92",
+  "test_save_slot": "ShiftStoreSelfTest_3DEB282940427B71A4C429B5C6D890A4",
   "failure": "forced_failure",
   "elapsed_world_seconds": 16.399921417236328,
   "normal_customer_exit_seconds": 3.849997043609619,

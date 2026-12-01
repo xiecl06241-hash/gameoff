@@ -84,12 +84,25 @@ void UShiftPauseWidget::NativeConstruct()
 
 void UShiftPauseWidget::RefreshLabels()
 {
+	ShiftLoc::ApplyFontToWidgetTree(WidgetTree);
 	for (const TPair<FString, TWeakObjectPtr<UTextBlock>>& Pair : LocalizedLabels)
 	{
 		if (UTextBlock* Block = Pair.Value.Get())
 		{
 			Block->SetText(FText::FromString(ShiftLoc::Text(Pair.Key)));
 		}
+	}
+}
+
+void UShiftPauseWidget::ResetToMainPanel()
+{
+	if (SettingsPanel)
+	{
+		SettingsPanel->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (MainPanel)
+	{
+		MainPanel->SetVisibility(ESlateVisibility::Visible);
 	}
 }
 

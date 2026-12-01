@@ -27,6 +27,9 @@ public:
 	/** Re-apply the current language to the static pause labels. */
 	void RefreshLabels();
 
+	/** Reset back to MainPanel when re-opening the pause menu. */
+	void ResetToMainPanel();
+
 private:
 	UPROPERTY(meta=(BindWidget))
 	TObjectPtr<UWidget> MainPanel;

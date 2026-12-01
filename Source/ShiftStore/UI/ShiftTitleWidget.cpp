@@ -5,6 +5,7 @@
 #include "ShiftLanguagePopup.h"
 #include "ShiftSettingsWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -43,6 +44,7 @@ void UShiftTitleWidget::NativeConstruct()
 
 void UShiftTitleWidget::RefreshTexts()
 {
+	ShiftLoc::ApplyFontToWidgetTree(WidgetTree);
 	if (StartLabel)
 	{
 		StartLabel->SetText(FText::FromString(ShiftLoc::Text(TEXT("START GAME"))));

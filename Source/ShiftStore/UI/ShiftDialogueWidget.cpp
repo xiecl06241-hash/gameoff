@@ -3,6 +3,7 @@
 #include "../ShiftLocalization.h"
 #include "../ShiftStoreGameMode.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
@@ -25,6 +26,7 @@ void UShiftDialogueWidget::StartPrologue()
 	{
 		return;
 	}
+	ShiftLoc::ApplyFontToWidgetTree(WidgetTree);
 
 	Speakers = {
 		ShiftLoc::Text(TEXT("STORE MANAGER")),

@@ -35,13 +35,6 @@ void UShiftRootWidget::HideLogo()
 void UShiftRootWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-
-	RefreshTimer += InDeltaTime;
-	if (RefreshTimer < 0.1f)
-	{
-		return;
-	}
-	RefreshTimer = 0.f;
 	Refresh();
 }
 
@@ -77,6 +70,10 @@ void UShiftRootWidget::Refresh()
 	{
 		ScreenSwitcher->SetActiveWidgetIndex(Screen);
 		LastScreen = Screen;
+		if (Screen == 1 && Title)
+		{
+			Title->RefreshTexts();
+		}
 	}
 
 	if (GM->Phase == EShiftPhase::Title)
@@ -110,6 +107,7 @@ void UShiftRootWidget::Refresh()
 
 		if (bPaused && !bLastPaused)
 		{
+			PauseMenu->ResetToMainPanel();
 			PauseMenu->RefreshLabels();
 			PauseMenu->FocusFirstButton();
 		}

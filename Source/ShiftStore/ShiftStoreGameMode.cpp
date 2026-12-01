@@ -255,14 +255,9 @@ void AShiftStoreGameMode::BeginPlay()
 		StartNight(NightIndex);
 		Phase = EShiftPhase::Working;
 	}
-	else if (bAutomatedSession)
-	{
-		OpenLanguageSelection();
-	}
 	else
 	{
-		Phase = EShiftPhase::Title;
-		SelectedLanguage = ShiftLoc::CurrentLanguage();
+		OpenLanguageSelection();
 	}
 	if (FParse::Param(*CmdLine, TEXT("ShiftFeedbackTest")) || FParse::Param(*CmdLine, TEXT("ShiftPlaythroughTest")))
 	{
@@ -288,10 +283,21 @@ void AShiftStoreGameMode::ConfirmLanguage()
 {
 	if (Phase != EShiftPhase::LanguageSelection || !ShiftLoc::SetLanguage(SelectedLanguage)) { return; }
 	Phase = EShiftPhase::Title;
-	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	if (AShiftPlayerController* PC = Cast<AShiftPlayerController>(GetWorld()->GetFirstPlayerController()))
 	{
-		PC->SetShowMouseCursor(false);
-		PC->SetInputMode(FInputModeGameOnly());
+		if (PC->UsesUMG())
+		{
+			PC->SetShowMouseCursor(true);
+			FInputModeGameAndUI Mode;
+			Mode.SetHideCursorDuringCapture(false);
+			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			PC->SetInputMode(Mode);
+		}
+		else
+		{
+			PC->SetShowMouseCursor(false);
+			PC->SetInputMode(FInputModeGameOnly());
+		}
 	}
 }
 
@@ -766,6 +772,11 @@ void AShiftStoreGameMode::ReturnToTitle()
 	BannerText.Empty();
 	BannerTimer = 0.f;
 	GameOverReason.Empty();
+	CloseArchiveReader();
+	bRuleNoteOpen = false;
+	RuleNoteAutoHideTimer = 0.f;
+	RuleNoteRaiseAlpha = 0.f;
+	bOfficePhoneRinging = false;
 	bHasNightCheckpoint = false;
 	// Returning to the title must not overwrite the last dawn checkpoint.
 	bHasSavedProgress = LoadProgress();

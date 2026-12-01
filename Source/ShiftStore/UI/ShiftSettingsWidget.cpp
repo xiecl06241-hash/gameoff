@@ -88,6 +88,7 @@ void UShiftSettingsWidget::FocusSlider()
 
 void UShiftSettingsWidget::RefreshLabels()
 {
+	ShiftLoc::ApplyFontToWidgetTree(WidgetTree);
 	for (const TPair<FString, TWeakObjectPtr<UTextBlock>>& Pair : LocalizedLabels)
 	{
 		if (UTextBlock* Block = Pair.Value.Get())
@@ -103,6 +104,7 @@ void UShiftSettingsWidget::UpdateValueText(float Value)
 	{
 		return;
 	}
+	ShiftLoc::ApplyFont(SensitivityValue);
 	const FString Text = ShiftLoc::Format(TEXT("Mouse sensitivity: %sx"),
 		{ FString::Printf(TEXT("%.2f"), Value) });
 	SensitivityValue->SetText(FText::FromString(Text));

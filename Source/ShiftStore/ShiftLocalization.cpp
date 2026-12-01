@@ -1,5 +1,9 @@
 #include "ShiftLocalization.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/TextBlock.h"
 #include "Dom/JsonObject.h"
+#include "Engine/Font.h"
+#include "Fonts/SlateFontInfo.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Misc/ConfigCacheIni.h"
@@ -13,6 +17,7 @@ namespace
 	bool bInitialized = false;
 	const TCHAR* Codes[] = { TEXT("en"), TEXT("ja"), TEXT("zh-Hant"), TEXT("zh-Hans") };
 	const TCHAR* Names[] = { TEXT("English"), TEXT("日本語"), TEXT("繁體中文"), TEXT("简体中文") };
+	TWeakObjectPtr<UFont> CachedFonts[3];
 }
 
 void ShiftLoc::Initialize()
@@ -94,4 +99,51 @@ bool ShiftLoc::Validate(FString& Error)
 		}
 	}
 	return true;
+}
+
+UFont* ShiftLoc::RuntimeFont(int32 Language)
+{
+	const int32 Lang = Language < 0 ? ActiveLanguage : Language;
+	const int32 Slot = Lang == 1 ? 1 : (Lang == 2 ? 2 : 0);
+	if (UFont* Cached = CachedFonts[Slot].Get())
+	{
+		return Cached;
+	}
+	static const TCHAR* FontPaths[] = {
+		TEXT("/Game/ShiftStore/Fonts/NotoSansCJKsc-Regular_Font.NotoSansCJKsc-Regular_Font"),
+		TEXT("/Game/ShiftStore/Fonts/NotoSansCJKjp-Regular_Font.NotoSansCJKjp-Regular_Font"),
+		TEXT("/Game/ShiftStore/Fonts/NotoSansCJKtc-Regular_Font.NotoSansCJKtc-Regular_Font")
+	};
+	UFont* Loaded = LoadObject<UFont>(nullptr, FontPaths[Slot]);
+	if (Loaded)
+	{
+		CachedFonts[Slot] = Loaded;
+	}
+	return Loaded;
+}
+
+void ShiftLoc::ApplyFont(UTextBlock* Block, int32 Language)
+{
+	if (!Block) { return; }
+	UFont* Font = RuntimeFont(Language);
+	if (!Font) { return; }
+	FSlateFontInfo FontInfo = Block->GetFont();
+	if (FontInfo.FontObject != Font)
+	{
+		FontInfo.FontObject = Font;
+		Block->SetFont(FontInfo);
+	}
+}
+
+void ShiftLoc::ApplyFontToWidgetTree(UWidgetTree* Tree, int32 Language)
+{
+	if (!Tree) { return; }
+	const int32 ResolvedLang = Language < 0 ? ActiveLanguage : Language;
+	Tree->ForEachWidget([ResolvedLang](UWidget* Widget)
+	{
+		if (UTextBlock* Block = Cast<UTextBlock>(Widget))
+		{
+			ApplyFont(Block, ResolvedLang);
+		}
+	});
 }
