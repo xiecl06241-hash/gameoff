@@ -10,7 +10,9 @@ class AShiftTaskTarget;
 class AShiftCustomer;
 class AShiftItem;
 class AShiftClueActor;
+class AShiftResidentActor;
 class UAudioComponent;
+class USoundWaveProcedural;
 class AShiftPlayerCharacter;
 
 UCLASS()
@@ -65,6 +67,7 @@ public:
 	void PlayPositionalAnomalyPulse(const FVector& Location);
 	void PlayFootstepCue(const FVector* OptionalWorldLocation = nullptr, float Volume = 0.35f);
 	void PlayHeartbeatCue(float Tension, bool bReverb = false);
+	void PlayJumpscareStinger();
 	bool PlayExternalOrSynthesizedCue(const FString& WavFileName, float FallbackFreqHz, float FallbackDurationSec, float Volume = 0.28f, bool bFallbackNoise = false, const FVector* OptionalWorldLocation = nullptr);
 	int32 TotalMonstersWarded = 0;
 	int32 TotalShiftsTriggered = 0;
@@ -105,6 +108,7 @@ public:
 	UPROPERTY() TWeakObjectPtr<AShiftTaskTarget> BreakerBoxTarget;
 	TArray<TWeakObjectPtr<AShiftTaskTarget>> ActiveTasks;
 	TArray<TWeakObjectPtr<AShiftClueActor>> StoryClues;
+	TArray<TWeakObjectPtr<AShiftResidentActor>> Residents;
 	TWeakObjectPtr<AShiftCustomer> ActiveCustomer;
 	TWeakObjectPtr<AShiftItem> ActiveLostItem;
 
@@ -146,6 +150,8 @@ private:
 	void SpawnCleanupSpills(int32 Count);
 	void SpawnStoryClues();
 	void RefreshStoryClues();
+	void SpawnResidents();
+	void ResetResidentsForNight(int32 InNightIndex);
 	void ClearNightActors();
 	bool TryFinishCleanup();
 	void TrySpawnNextCustomer();
@@ -193,6 +199,17 @@ private:
 
 	void SetupProceduralAudio();
 	void PlaySynthesizedCue(float FreqHz, float DurationSec, float Volume = 0.25f, bool bNoise = false);
+	void PlayOneShotWave(USoundWaveProcedural* Wave, float DurationSec, float Volume, const FVector* OptionalWorldLocation = nullptr);
+	void TickOneShotAudio(float DeltaSeconds);
+
+	struct FOneShotAudioSlot
+	{
+		TWeakObjectPtr<UAudioComponent> Comp;
+		TWeakObjectPtr<USoundWaveProcedural> Wave;
+		float TimeLeft = 0.f;
+	};
+	TArray<FOneShotAudioSlot> ActiveOneShotAudio;
+	UPROPERTY() TArray<TObjectPtr<USoundWaveProcedural>> RetainerWaves;
 
 	UPROPERTY() TObjectPtr<UAudioComponent> FridgeHumComp;
 	UPROPERTY() TObjectPtr<UAudioComponent> OtherworldAmbienceComp;

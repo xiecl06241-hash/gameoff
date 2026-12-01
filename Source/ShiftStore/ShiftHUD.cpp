@@ -293,7 +293,7 @@ void AShiftHUD::DrawHUD()
 				DrawCenteredText(Lines[i], H * 0.32f + i * 38.f, MinimalHorror::Ivory, 1.08f);
 			}
 			DrawCenteredText(ShiftLoc::Format(TEXT("Customers Expected Tonight: %d   |   Active Rules: %d"), {LexToString(N.Customers.Num()), LexToString(GM->ActiveRuleCount())}), H * 0.54f, MinimalHorror::WarmAmber, 0.98f);
-			DrawCenteredText(TEXT("[WASD] Move   [E] Interact / Hand Item   [Tab] Shift Note   [R] Refuse   [Q] Glimpse Old Scene"), H * 0.61f, MinimalHorror::SoftIvory, 0.90f);
+			DrawCenteredText(TEXT("[WASD] Move   [E] Interact / Hand Item   [Tab] Shift Note   [R] Refuse   [Q] Open Yin-Yang Eye"), H * 0.61f, MinimalHorror::SoftIvory, 0.90f);
 			DrawCenteredText(ShiftLoc::Format(TEXT("Chore time limit: %ds. Timers are paused on this screen."), {LexToString(FMath::RoundToInt(N.TaskTimeLimit))}), H * 0.665f, MinimalHorror::Muted, 0.86f);
 			DrawCenteredText(TEXT("Press [SPACE] or [E] to Begin Night"), H * 0.76f, MinimalHorror::WarmAmber, 1.28f);
 		}
@@ -358,20 +358,20 @@ void AShiftHUD::DrawHUD()
 		DrawThinBar(28.f, 100.f, 272.f, 2.f, LossPct, MinimalHorror::DriedBlood, FLinearColor(0.20f, 0.18f, 0.17f, 0.30f));
 	}
 
-	// Minimal [Q] Old Scene Glimpse & [Tab] Shift Note indicators
+	// Minimal [Q] Yin-Yang Eye & [Tab] Shift Note indicators
 	if (GM->Director)
 	{
 		if (GM->Director->IsPlayerPhaseShifted())
 		{
-			DrawLocalizedText(TEXT("[Q] OLD SCENE ACTIVE (-Sanity)"), MinimalHorror::Crimson, 28.f, 104.f, Font, 0.76f, 320.f);
+			DrawLocalizedText(TEXT("[Q] YIN-YANG EYE OPEN (-Sanity)"), MinimalHorror::Crimson, 28.f, 104.f, Font, 0.76f, 320.f);
 		}
 		else if (GM->Director->PlayerPhaseCooldownRemaining() > 0.5f)
 		{
-			DrawLocalizedText(ShiftLoc::Format(TEXT("[Q] Glimpse Old Scene (%ds)"), {LexToString(FMath::CeilToInt(GM->Director->PlayerPhaseCooldownRemaining()))}), MinimalHorror::Muted, 28.f, 104.f, Font, 0.74f, 280.f);
+			DrawLocalizedText(ShiftLoc::Format(TEXT("[Q] Open Yin-Yang Eye (%ds)"), {LexToString(FMath::CeilToInt(GM->Director->PlayerPhaseCooldownRemaining()))}), MinimalHorror::Muted, 28.f, 104.f, Font, 0.74f, 280.f);
 		}
 		else
 		{
-			DrawLocalizedText(TEXT("[Q] Glimpse Old Scene"), FLinearColor(0.74f, 0.72f, 0.66f, 0.68f), 28.f, 104.f, Font, 0.74f, 260.f);
+			DrawLocalizedText(TEXT("[Q] Open Yin-Yang Eye"), FLinearColor(0.74f, 0.72f, 0.66f, 0.68f), 28.f, 104.f, Font, 0.74f, 260.f);
 		}
 	}
 	DrawLocalizedText(ShiftLoc::Format(TEXT("[Tab] Shift Note (%d)"), {LexToString(GM->ActiveRuleCount())}),
@@ -496,6 +496,29 @@ void AShiftHUD::DrawHUD()
 	if (GM->bArchiveReaderOpen)
 	{
 		DrawArchiveReaderOverlay(GM);
+	}
+	if (Player && Player->ResidentFlashAlpha > 0.01f)
+	{
+		// Initial 2-frame lightning-white / blood-red strobe shock + heavy crimson vignette border
+		const float A = Player->ResidentFlashAlpha;
+		if (A > 0.84f)
+		{
+			const bool bWhiteStrobe = FMath::Fmod(A * 24.f, 2.f) > 1.f;
+			DrawRect(bWhiteStrobe ? FLinearColor(0.95f, 0.92f, 0.88f, 0.42f) : FLinearColor(0.75f, 0.02f, 0.02f, 0.48f), 0.f, 0.f, W, H);
+		}
+		else
+		{
+			const float Border = FMath::Min(W, H) * 0.14f;
+			const FLinearColor BloodEdge(0.55f, 0.01f, 0.01f, 0.58f * A);
+			DrawRect(BloodEdge, 0.f, 0.f, W, Border);
+			DrawRect(BloodEdge, 0.f, H - Border, W, Border);
+			DrawRect(BloodEdge, 0.f, 0.f, Border, H);
+			DrawRect(BloodEdge, W - Border, 0.f, Border, H);
+		}
+	}
+	if (Player && Player->ResidentBlackoutAlpha > 0.01f)
+	{
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, Player->ResidentBlackoutAlpha), 0.f, 0.f, W, H);
 	}
 	DrawLocalizedText(TEXT("[Esc] Pause"), FLinearColor(0.65f, 0.63f, 0.58f, 0.52f), W - 118.f, H - 32.f, Font, 0.78f, 108.f);
 }
@@ -880,7 +903,7 @@ void AShiftHUD::DrawRuleNoteOverlay(AShiftStoreGameMode* GM)
 	}
 
 	// Bottom warning scribble on the note
-	const TArray<FString> Foot = WrapText(TEXT("[R] Refuse abnormal visitors — never refuse normal guests.  [Q] Glimpse the old scene if the air feels cold."), NoteW - 104.f, 0.90f, 2);
+	const TArray<FString> Foot = WrapText(TEXT("[R] Refuse abnormal visitors — never refuse normal guests.  [Q] Open your Yin-Yang Eye if the air feels cold."), NoteW - 104.f, 0.90f, 2);
 	float FootY = Y + NoteH * 0.66f;
 	for (const FString& Line : Foot)
 	{

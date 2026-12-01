@@ -10,6 +10,7 @@
 #include "ShiftCustomer.h"
 #include "ShiftItem.h"
 #include "ShiftClueActor.h"
+#include "ShiftResidentActor.h"
 #include "ShiftSaveGame.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
@@ -101,12 +102,63 @@ USoundWaveProcedural* LoadPcmCue(UObject* Outer, const FString& FileName)
 }
 }
 
+void AShiftStoreGameMode::PlayOneShotWave(USoundWaveProcedural* Wave, float DurationSec, float Volume, const FVector* OptionalWorldLocation)
+{
+	if (!Wave) { return; }
+	// Cap concurrent procedural one-shots so UE5's 32-channel AudioMixer can NEVER starve and go silent!
+	while (ActiveOneShotAudio.Num() >= 14)
+	{
+		FOneShotAudioSlot Oldest = ActiveOneShotAudio[0];
+		ActiveOneShotAudio.RemoveAt(0);
+		if (UAudioComponent* C = Oldest.Comp.Get())
+		{
+			C->Stop();
+			C->DestroyComponent();
+		}
+		if (USoundWaveProcedural* W = Oldest.Wave.Get())
+		{
+			RetainerWaves.Remove(W);
+		}
+	}
+
+	UAudioComponent* Comp = OptionalWorldLocation
+		? UGameplayStatics::SpawnSoundAtLocation(this, Wave, *OptionalWorldLocation, FRotator::ZeroRotator, Volume, 1.f, 0.f, nullptr, nullptr, true)
+		: UGameplayStatics::SpawnSound2D(this, Wave, Volume, 1.f, 0.f, nullptr, false, true);
+	if (Comp)
+	{
+		RetainerWaves.Add(Wave);
+		ActiveOneShotAudio.Add({ Comp, Wave, FMath::Clamp(DurationSec + 0.14f, 0.18f, 6.0f) });
+	}
+}
+
+void AShiftStoreGameMode::TickOneShotAudio(float DeltaSeconds)
+{
+	for (int32 i = ActiveOneShotAudio.Num() - 1; i >= 0; --i)
+	{
+		FOneShotAudioSlot& Slot = ActiveOneShotAudio[i];
+		Slot.TimeLeft -= DeltaSeconds;
+		UAudioComponent* Comp = Slot.Comp.Get();
+		if (Slot.TimeLeft <= 0.f || !Comp || !Comp->IsPlaying())
+		{
+			if (Comp)
+			{
+				Comp->Stop();
+				Comp->DestroyComponent();
+			}
+			if (USoundWaveProcedural* W = Slot.Wave.Get())
+			{
+				RetainerWaves.Remove(W);
+			}
+			ActiveOneShotAudio.RemoveAt(i);
+		}
+	}
+}
+
 bool AShiftStoreGameMode::PlayExternalOrSynthesizedCue(const FString& WavFileName, float FallbackFreqHz, float FallbackDurationSec, float Volume, bool bFallbackNoise, const FVector* OptionalWorldLocation)
 {
 	if (USoundWaveProcedural* Wave = LoadPcmCue(this, WavFileName))
 	{
-		if (OptionalWorldLocation) { UGameplayStatics::PlaySoundAtLocation(this, Wave, *OptionalWorldLocation, Volume); }
-		else { UGameplayStatics::PlaySound2D(this, Wave, Volume); }
+		PlayOneShotWave(Wave, Wave->Duration, Volume, OptionalWorldLocation);
 		return true;
 	}
 	PlaySynthesizedCue(FallbackFreqHz, FallbackDurationSec, Volume, bFallbackNoise);
@@ -165,6 +217,7 @@ void AShiftStoreGameMode::BeginPlay()
 	}
 
 	SpawnStoryClues();
+	SpawnResidents();
 	SetupProceduralAudio();
 
 	// If launched with -ShiftAutoStart or -ShiftSelfTest, jump straight into working state
@@ -290,8 +343,7 @@ void AShiftStoreGameMode::PlayFootstepCue(const FVector* OptionalWorldLocation, 
 	const FString Name = FString::Printf(TEXT("footstep_%02d.wav"), Index);
 	if (USoundWaveProcedural* Wave = LoadPcmCue(this, Name))
 	{
-		if (OptionalWorldLocation) { UGameplayStatics::PlaySoundAtLocation(this, Wave, *OptionalWorldLocation, Volume); }
-		else { UGameplayStatics::PlaySound2D(this, Wave, Volume); }
+		PlayOneShotWave(Wave, Wave->Duration, Volume, OptionalWorldLocation);
 	}
 }
 
@@ -301,7 +353,7 @@ void AShiftStoreGameMode::PlayHeartbeatCue(float Tension, bool bReverb)
 	const FString Wav = bReverb ? TEXT("heartbeat_reverb.wav") : (Tension > 0.65f ? TEXT("heartbeat_fast.wav") : TEXT("heartbeat.wav"));
 	if (USoundWaveProcedural* Wave = LoadPcmCue(this, Wav))
 	{
-		UGameplayStatics::PlaySound2D(this, Wave, Vol);
+		PlayOneShotWave(Wave, Wave->Duration, Vol);
 		return;
 	}
 	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
@@ -322,7 +374,35 @@ void AShiftStoreGameMode::PlayHeartbeatCue(float Tension, bool bReverb)
 		Pcm[i] = static_cast<int16>(FMath::Clamp(Sig * Env * Vol * 28000.f, -32000.f, 32000.f));
 	}
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
-	UGameplayStatics::PlaySound2D(this, Wave);
+	PlayOneShotWave(Wave, 0.28f, 1.f);
+}
+
+void AShiftStoreGameMode::PlayJumpscareStinger()
+{
+	if (bAutomatedSession) { return; }
+	// Layered horror stinger: 60Hz sub-bass chest slam + dissonant metallic shriek + burst transient
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
+	Wave->SetSampleRate(22050);
+	Wave->NumChannels = 1;
+	const float Dur = 0.78f;
+	Wave->Duration = Dur;
+	const int32 Samples = FMath::RoundToInt(22050.f * Dur);
+	TArray<int16> Pcm;
+	Pcm.SetNumUninitialized(Samples);
+	for (int32 i = 0; i < Samples; ++i)
+	{
+		const float T = static_cast<float>(i) / 22050.f;
+		const float Env = (T < 0.015f) ? (T / 0.015f) : FMath::Exp(-(T - 0.015f) * 3.1f);
+		const float SubSlam = 0.55f * FMath::Sin(2.f * PI * (62.f - T * 22.f) * T);
+		const float Shriek = 0.28f * FMath::Sin(2.f * PI * (730.f + 160.f * FMath::Sin(T * 52.f)) * T)
+			+ 0.24f * FMath::Sin(2.f * PI * 1118.f * T)
+			+ 0.18f * FMath::Sin(2.f * PI * 1640.f * T);
+		const float BurstNoise = (T < 0.16f ? 0.55f : 0.22f) * FMath::FRandRange(-1.f, 1.f);
+		const float SampleVal = FMath::Clamp((SubSlam + Shriek + BurstNoise) * Env, -1.f, 1.f);
+		Pcm[i] = static_cast<int16>(SampleVal * 31500.f);
+	}
+	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
+	PlayOneShotWave(Wave, Dur, 1.1f);
 }
 
 void AShiftStoreGameMode::BuildNightCustomerRoster()
@@ -399,7 +479,7 @@ void AShiftStoreGameMode::PlayPositionalAnomalyPulse(const FVector& Location)
 		Pcm[i] = static_cast<int16>(FMath::Clamp(Sig * Env * 8500.f, -32000.f, 32000.f));
 	}
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
-	UGameplayStatics::PlaySoundAtLocation(this, Wave, Location, 0.55f, 1.f, 0.f);
+	PlayOneShotWave(Wave, 0.22f, 0.55f, &Location);
 }
 
 void AShiftStoreGameMode::PlaySynthesizedCue(float FreqHz, float DurationSec, float Volume, bool bNoise)
@@ -423,7 +503,7 @@ void AShiftStoreGameMode::PlaySynthesizedCue(float FreqHz, float DurationSec, fl
 		Pcm[i] = static_cast<int16>(FMath::Clamp(Signal * Env * Volume * 24000.f, -32000.f, 32000.f));
 	}
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
-	UGameplayStatics::PlaySound2D(this, Wave);
+	PlayOneShotWave(Wave, DurationSec, 1.f);
 }
 
 void AShiftStoreGameMode::ClearNightActors()
@@ -504,6 +584,7 @@ void AShiftStoreGameMode::StartNight(int32 InNightIndex)
 		Director->SetOfficePhoneRinging(false);
 	}
 	RefreshStoryClues();
+	ResetResidentsForNight(NightIndex);
 
 	if (AShiftPlayerCharacter* P = Cast<AShiftPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
 	{
@@ -583,6 +664,10 @@ void AShiftStoreGameMode::OnAdvanceScreenKey()
 		bOfficePhoneAnswered = false;
 		bOfficePhoneRinging = false;
 		bEndingStatsComplete = true;
+		for (const TWeakObjectPtr<AShiftResidentActor>& Ptr : Residents)
+		{
+			if (AShiftResidentActor* R = Ptr.Get()) { R->ResetFirstJumpscareFlag(); }
+		}
 		StartNight(0);
 	}
 	else if (Phase == EShiftPhase::NightIntro)
@@ -658,6 +743,7 @@ void AShiftStoreGameMode::ReturnToTitle()
 		Director->SetOfficePhoneRinging(false);
 	}
 	RefreshStoryClues();
+	ResetResidentsForNight(NightIndex);
 	BannerText.Empty();
 	BannerTimer = 0.f;
 	GameOverReason.Empty();
@@ -883,7 +969,7 @@ bool AShiftStoreGameMode::TryPlayerPhaseShift()
 		{
 			C->Stun(1.2f);
 		}
-		SetStatusBanner(TEXT("REALITY SNAP! Entity stunned 1.2s — Slip past it!"), 2.5f);
+		SetStatusBanner(TEXT("YIN-YANG EYE PULSE! Entity stunned 1.2s — Slip past it!"), 2.5f);
 	}
 	else if (Director->IsPlayerPhaseShifted())
 	{
@@ -1128,6 +1214,7 @@ void AShiftStoreGameMode::OnMonsterDemandDelivered(AShiftCustomer* Monster)
 		Director->SetOfficePhoneRinging(false);
 	}
 	RefreshStoryClues();
+	ResetResidentsForNight(NightIndex);
 	if (AShiftItem* L = ActiveLostItem.Get()) { L->Destroy(); ActiveLostItem.Reset(); }
 
 	Monster->SatisfyAndLeave();
@@ -1232,6 +1319,7 @@ void AShiftStoreGameMode::TriggerGameOver(const FString& Reason)
 		Director->SetOfficePhoneRinging(false);
 	}
 	RefreshStoryClues();
+	ResetResidentsForNight(NightIndex);
 	PlaySynthesizedCue(95.f, 0.8f, 0.45f, true);
 }
 
@@ -1295,6 +1383,7 @@ bool AShiftStoreGameMode::LoadProgress()
 void AShiftStoreGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickOneShotAudio(DeltaSeconds);
 	TickDialogue(DeltaSeconds);
 	if (FParse::Param(FCommandLine::Get(), TEXT("ShiftLocalizationTest")))
 	{
@@ -1379,7 +1468,7 @@ void AShiftStoreGameMode::Tick(float DeltaSeconds)
 				BellPcm[i] = static_cast<int16>(FMath::Clamp(Sig * Env * 6800.f, -32000.f, 32000.f));
 			}
 			Bell->QueueAudio(reinterpret_cast<const uint8*>(BellPcm.GetData()), BellPcm.Num() * sizeof(int16));
-			UGameplayStatics::PlaySound2D(this, Bell, 0.32f);
+			PlayOneShotWave(Bell, 0.85f, 0.32f);
 		}
 	}
 	else
@@ -1526,7 +1615,7 @@ void AShiftStoreGameMode::Tick(float DeltaSeconds)
 			{
 				bShowPhaseShiftPrompt = true;
 				PhaseShiftPromptTimer = 10.f;
-				SetStatusBanner(TEXT("The air just went ice cold... Press [Q] to glimpse the old scene!"), 5.5f);
+				SetStatusBanner(TEXT("The air just went ice cold... Your Yin-Yang Eye burns. Press [Q] to open it!"), 5.5f);
 			}
 		}
 	}
@@ -1615,7 +1704,7 @@ void AShiftStoreGameMode::SpawnStoryClues()
 			TEXT("Found beside the restroom sink with dried crimson smears: 'There are three incense sticks on the counter shrine. One burns out each night. When the last ember dies, the empty coffin chooses a replacement.'") },
 		{ 3, 1, FVector(1090.f, 1485.f, 81.f), -12.f, false, true, false, false, true,
 			TEXT("FILE 04 / MANAGER'S HIDDEN LEDGER"),
-			TEXT("Four night clerks vanished in two years — every six months like clockwork. The manager keeps raising the night-shift wage so a fresh pair of hands will stand behind the shrine and keep the ancestral incense lit.") },
+			TEXT("Four night clerks vanished in two years — every six months like clockwork. Tucked behind the ledger is a faded land deed from 18 years ago: the manager bought the burned Shen plot for pennies right after the fire, and hires high-pay clerks to keep the ancestral incense lit in his place.") },
 		{ 4, 2, FVector(800.f, 450.f, 56.f), 8.f, true, false, false, false, false,
 			TEXT("FILE 05 / TORN SHEN FAMILY REGISTER"),
 			TEXT("Pulled from inside the overturned coffin. The last three names are written in fresh ink: Clerk #02, Clerk #03, Lin Mo (#04). Beneath Lin Mo's name is a blank line stamped: 'TONIGHT'S CLERK'.") },
@@ -1624,7 +1713,7 @@ void AShiftStoreGameMode::SpawnStoryClues()
 			TEXT("Engraved with the character 'SHEN'. Fits the locked iron casket hidden beneath the rear ancestral altar in the Otherworld [Q].") },
 		{ 5, 2, FVector(800.f, 932.f, 48.f), 0.f, true, false, false, true, false,
 			TEXT("FILE 06 / THE SOUL-BINDING DEED"),
-			TEXT("Sealed inside the iron casket: 'The hall feeds on fear and service. Name the dead, finish the third shift without surrendering the store, and the soul-binding deed burns to ash at dawn.'") }
+			TEXT("Sealed inside the iron casket: 'The arsonist bolted the doors from outside and raised a shop over our ashes. Do not guard his incense. Name the dead, survive until dawn, and the deed turns to ash so the Shen family may rest.'") }
 	};
 
 	for (const FClueSpec& S : Specs)
@@ -1709,8 +1798,52 @@ bool AShiftStoreGameMode::AnswerOfficePhone()
 	SubtitleTime = 6.5f;
 	SubtitlePriority = 2;
 	SetStatusBanner(TEXT("The line went dead... Something slid out onto the Manager's desk!"), 4.8f);
+	for (const TWeakObjectPtr<AShiftResidentActor>& Ptr : Residents)
+	{
+		if (AShiftResidentActor* R = Ptr.Get(); R && R->GetKind() == EShiftResidentKind::LinMoEcho)
+		{
+			R->TriggerOfficeLinMoAppearance();
+		}
+	}
 	RefreshStoryClues();
 	return true;
+}
+
+void AShiftStoreGameMode::SpawnResidents()
+{
+	UWorld* W = GetWorld();
+	if (!W) { return; }
+	for (TWeakObjectPtr<AShiftResidentActor>& Old : Residents)
+	{
+		if (AShiftResidentActor* Ptr = Old.Get()) { Ptr->Destroy(); }
+	}
+	Residents.Empty();
+
+	const EShiftResidentKind Kinds[] = {
+		EShiftResidentKind::Steward,
+		EShiftResidentKind::WellLady,
+		EShiftResidentKind::LinMoEcho,
+		EShiftResidentKind::WindowPeeker
+	};
+	for (EShiftResidentKind K : Kinds)
+	{
+		if (AShiftResidentActor* R = W->SpawnActor<AShiftResidentActor>(FVector(800.f, 800.f, -500.f), FRotator::ZeroRotator))
+		{
+			R->Configure(K);
+			Residents.Add(R);
+		}
+	}
+}
+
+void AShiftStoreGameMode::ResetResidentsForNight(int32 InNightIndex)
+{
+	for (const TWeakObjectPtr<AShiftResidentActor>& Ptr : Residents)
+	{
+		if (AShiftResidentActor* R = Ptr.Get())
+		{
+			R->ResetForNight(InNightIndex);
+		}
+	}
 }
 
 void AShiftStoreGameMode::CloseArchiveReader()

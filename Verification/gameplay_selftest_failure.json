@@ -79,6 +79,9 @@
     "refuse_monster_wards_off": true,
     "refuse_human_penalizes_sanity": true,
     "story_clues_spawned": true,
+    "residents_spawned": true,
+    "resident_otherworld_visibility": true,
+    "resident_jumpscare_lock_and_eject": true,
     "office_phone_unlocks_ledger": true,
     "clue_brass_key_cross_world": true,
     "isolated_save_written": true,
@@ -87,7 +90,7 @@
     "test_slot_cleaned": true,
     "forced_failure": false
   },
-  "test_save_slot": "ShiftStoreSelfTest_20F9FA934998C981D4AD4094E5F15F11",
+  "test_save_slot": "ShiftStoreSelfTest_A9D67D2C48F52AA5A956199A8CE60501",
   "failure": "forced_failure",
   "elapsed_world_seconds": 16.399921417236328,
   "normal_customer_exit_seconds": 3.849997043609619,

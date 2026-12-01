@@ -101,6 +101,10 @@ void AShiftPlayerCharacter::ResetGrabCamera()
 {
 	bGrabCameraActive = false;
 	GrabCameraTime = 0.f;
+	ResidentJumpscareTimeLeft = 0.f;
+	ResidentBlackoutAlpha = 0.f;
+	ResidentFlashAlpha = 0.f;
+	bResidentEjectedToNormal = false;
 	if (AController* C = GetController())
 	{
 		FRotator Rotation = C->GetControlRotation();
@@ -108,6 +112,31 @@ void AShiftPlayerCharacter::ResetGrabCamera()
 		C->SetControlRotation(Rotation);
 	}
 	FirstPersonCamera->SetFieldOfView(85.f);
+}
+
+void AShiftPlayerCharacter::StartResidentJumpscare(const FVector& FaceTarget, float TotalDuration)
+{
+	ResidentJumpscareTotal = FMath::Max(0.5f, TotalDuration);
+	ResidentJumpscareTimeLeft = ResidentJumpscareTotal;
+	ResidentJumpscareTarget = FaceTarget;
+	ResidentBlackoutAlpha = 0.f;
+	ResidentFlashAlpha = 1.f;
+	bResidentEjectedToNormal = false;
+	bIsSprinting = false;
+	CrosshairPrompt.Reset();
+	// Zero-frame snap straight onto the Steward's face + extreme close-up 50 deg FOV punch!
+	if (AController* C = GetController())
+	{
+		const FVector CamLoc = FirstPersonCamera ? FirstPersonCamera->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 64.f));
+		C->SetControlRotation((FaceTarget - CamLoc).Rotation());
+	}
+	if (FirstPersonCamera) { FirstPersonCamera->SetFieldOfView(50.f); }
+	if (AShiftStoreGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>() : nullptr)
+	{
+		GM->bRuleNoteOpen = false;
+		GM->RuleNoteAutoHideTimer = 0.f;
+		GM->CloseArchiveReader();
+	}
 }
 
 void AShiftPlayerCharacter::UpdateGrabCamera(float DeltaSeconds)
@@ -311,6 +340,61 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 		if (GM->Phase == EShiftPhase::GameOver && PC->WasInputKeyJustPressed(EKeys::R))
 		{
 			GM->RestartCurrentNight();
+		}
+		return;
+	}
+
+	// Involuntary Steward jumpscare lock (0.85s close-up shock + 0.30s eye-close blackout & forced eject to Normal)
+	if (ResidentJumpscareTimeLeft > 0.f)
+	{
+		ResidentJumpscareTimeLeft = FMath::Max(0.f, ResidentJumpscareTimeLeft - DeltaSeconds);
+		const float Elapsed = ResidentJumpscareTotal - ResidentJumpscareTimeLeft;
+		const bool bInBlackout = ResidentJumpscareTimeLeft <= 0.30f;
+
+		if (!bInBlackout)
+		{
+			// 0.00s - 0.85s: violent close-up lock onto Steward's lunging face, 44 deg FOV & intense camera shake
+			const FVector CamLoc = FirstPersonCamera ? FirstPersonCamera->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 64.f));
+			FRotator LookRot = (ResidentJumpscareTarget - CamLoc).Rotation();
+			const float JitterAmp = FMath::Lerp(4.6f, 2.0f, FMath::Clamp(Elapsed / 0.85f, 0.f, 1.f));
+			LookRot.Pitch += FMath::Sin(Elapsed * 95.f) * JitterAmp;
+			LookRot.Yaw += FMath::Cos(Elapsed * 112.f) * JitterAmp;
+			LookRot.Roll = FMath::Sin(Elapsed * 82.f) * 9.5f;
+			PC->SetControlRotation(LookRot);
+			if (FirstPersonCamera)
+			{
+				FirstPersonCamera->SetFieldOfView(FMath::FInterpTo(FirstPersonCamera->FieldOfView, 44.f, DeltaSeconds, 18.f));
+			}
+			ResidentFlashAlpha = FMath::Clamp(1.f - Elapsed / 0.85f, 0.f, 1.f);
+			ResidentBlackoutAlpha = 0.f;
+		}
+		else
+		{
+			// 0.85s - 1.15s: slam Yin-Yang Eye shut (blackout) & forcibly eject player back to Normal world
+			ResidentFlashAlpha = 0.f;
+			ResidentBlackoutAlpha = 1.f;
+			if (!bResidentEjectedToNormal)
+			{
+				bResidentEjectedToNormal = true;
+				if (GM->Director && GM->Director->IsPlayerPhaseShifted())
+				{
+					GM->Director->ClearPlayerPhaseShift();
+				}
+				FRotator FlatRot = PC->GetControlRotation();
+				FlatRot.Roll = 0.f;
+				PC->SetControlRotation(FlatRot);
+				if (FirstPersonCamera) { FirstPersonCamera->SetFieldOfView(85.f); }
+			}
+		}
+
+		if (ResidentJumpscareTimeLeft <= 0.f)
+		{
+			ResidentBlackoutAlpha = 0.f;
+			ResidentFlashAlpha = 0.f;
+			FRotator CleanRot = PC->GetControlRotation();
+			CleanRot.Roll = 0.f;
+			PC->SetControlRotation(CleanRot);
+			if (FirstPersonCamera) { FirstPersonCamera->SetFieldOfView(85.f); }
 		}
 		return;
 	}

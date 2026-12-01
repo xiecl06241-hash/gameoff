@@ -3,6 +3,7 @@
 #include "ShiftDirector.h"
 #include "ShiftItem.h"
 #include "ShiftClueActor.h"
+#include "ShiftResidentActor.h"
 #include "ShiftSaveGame.h"
 #include "ShiftTaskTarget.h"
 #include "ShiftPlayerCharacter.h"
@@ -582,10 +583,39 @@ void AShiftStoreGameMode::TickSelfTest(float DeltaSeconds)
 				RefuseHuman->Destroy();
 				if (!CheckSelfTest(TEXT("refuse_human_penalizes_sanity"), bRefusedHumanPenalty)) { return; }
 			}
-			// Verify story clues, cross-world brass key puzzle, and ringing office phone unlock
+			// Verify story clues, cross-world brass key puzzle, ringing office phone unlock, and residents
 			if (!CheckSelfTest(TEXT("story_clues_spawned"), StoryClues.Num() == 7)) { return; }
+			if (!CheckSelfTest(TEXT("residents_spawned"), Residents.Num() == 4)) { return; }
 			const int32 SavedNightForClueTest = NightIndex;
 			NightIndex = 2;
+			ResetResidentsForNight(2);
+			Director->SetShifted(true);
+			for (const TWeakObjectPtr<AShiftResidentActor>& RPtr : Residents)
+			{
+				if (AShiftResidentActor* R = RPtr.Get()) { static_cast<AActor*>(R)->Tick(0.05f); }
+			}
+			int32 OtherworldVisibleResidents = 0;
+			for (const TWeakObjectPtr<AShiftResidentActor>& RPtr : Residents)
+			{
+				if (const AShiftResidentActor* R = RPtr.Get(); R && R->IsResidentVisible()) { ++OtherworldVisibleResidents; }
+			}
+			Director->SetShifted(false);
+			if (!CheckSelfTest(TEXT("resident_otherworld_visibility"), OtherworldVisibleResidents >= 2)) { return; }
+
+			// Verify Steward's 1.15s unstruggleable jumpscare locks player and forcibly ejects Yin-Yang Eye back to Normal
+			if (AShiftPlayerCharacter* P = Cast<AShiftPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+			{
+				Director->TogglePlayerPhaseShift();
+				P->StartResidentJumpscare(P->GetActorLocation() + FVector(0.f, 72.f, 150.f), 1.15f);
+				const bool bLockedDuringFlash = P->IsInResidentJumpscare();
+				static_cast<AActor*>(P)->Tick(0.95f);
+				const bool bBlackoutAndEjected = P->ResidentBlackoutAlpha > 0.5f && !Director->IsPlayerPhaseShifted();
+				static_cast<AActor*>(P)->Tick(0.25f);
+				const bool bCleanAfterEnd = !P->IsInResidentJumpscare() && P->ResidentBlackoutAlpha < 0.01f;
+				P->ResetGrabCamera();
+				Director->ClearPlayerPhaseShift();
+				if (!CheckSelfTest(TEXT("resident_jumpscare_lock_and_eject"), bLockedDuringFlash && bBlackoutAndEjected && bCleanAfterEnd)) { return; }
+			}
 			CollectedCluesMask = 0;
 			bHasBrassKey = false;
 			bOfficePhoneAnswered = false;

@@ -320,5 +320,22 @@
   "TARNISHED BRASS KEY": "鏽跡銅鑰匙",
   "Engraved with the character 'SHEN'. Fits the locked iron casket hidden beneath the rear ancestral altar in the Otherworld [Q].": "刻著「沈」字的古舊銅鑰匙，可開啟里世界 [Q] 後牆祭壇下的鐵木匣。",
   "FILE 06 / THE SOUL-BINDING DEED": "檔案 06 / 鎮魂契",
-  "Sealed inside the iron casket: 'The hall feeds on fear and service. Name the dead, finish the third shift without surrendering the store, and the soul-binding deed burns to ash at dawn.'": "封於鐵木匣中的血契：「祠堂食人恐懼與香火。知亡者之名、守店至第三夜黎明而不棄，鎮魂契將於晨光中化為灰燼。」"
+  "Sealed inside the iron casket: 'The hall feeds on fear and service. Name the dead, finish the third shift without surrendering the store, and the soul-binding deed burns to ash at dawn.'": "封於鐵木匣中的血契：「祠堂食人恐懼與香火。知亡者之名、守店至第三夜黎明而不棄，鎮魂契將於晨光中化為灰燼。」",
+  "...Who let an outsider into the Shen hall?": "……是誰把外人放進沈家祠堂的……",
+  "...It burns... who bolted the hall doors from outside?!": "……好燙……是誰從外面把祠堂大門鎖死了……！",
+  "Lin Mo: ...Look at the old newspaper on the floor. Don't trust the manager.": "林默：……快看地上的舊報紙。別信店長。",
+  "Lin Mo: ...I never quit. The ledger on his desk has all our names...": "林默：……我從沒辭職。他書桌上的帳本寫著我們所有人的名字……",
+  "Lin Mo: ...The manager started the fire 18 years ago! Grab his brass key and burn the deed!": "林默：……十八年前的火就是店長放的！拿走他桌上的銅鑰匙，毀掉鎮魂契！",
+  "Four night clerks vanished in two years — every six months like clockwork. Tucked behind the ledger is a faded land deed from 18 years ago: the manager bought the burned Shen plot for pennies right after the fire, and hires high-pay clerks to keep the ancestral incense lit in his place.": "兩年內已有四名夜班店員每隔半年準時失蹤。帳本夾層裡藏著一張十八年前的舊地契：沈家大火剛熄，店長便低價買下這塊焦土，高薪招夜班只為找活人替他守著祠堂香火。",
+  "Sealed inside the iron casket: 'The arsonist bolted the doors from outside and raised a shop over our ashes. Do not guard his incense. Name the dead, survive until dawn, and the deed turns to ash so the Shen family may rest.'": "封於鐵木匣中的血契：「縱火者從外鎖死祠門，在焦灰上蓋起店鋪。莫再替他續香——知亡者之名、撐過黎明，此契自焚，沈氏冤魂方得安息。」",
+  "02:00 AM. Born with the Yin-Yang Eye, you took over the late shift at this corner store.\nRumor says a fatal fire happened here 18 years ago, and the last clerk vanished without a trace.\nCheck your pocket note [Tab] for tonight's rule, refuse anyone abnormal [R], and press [Q] to open your Yin-Yang Eye when the air turns cold.": "凌晨 02:00。天生擁有「陰陽眼」的你，接下了這家街角便利店的夜班。\n傳聞十八年前這裡曾發生奪命大火，上一任夜班店員也憑空失蹤。\n按 [Tab] 查看口袋便條，異常訪客按 [R] 拒絶接待；若空氣驟冷，按 [Q] 睜開陰陽眼。",
+  "...Yin-Yang Eye? Get out of the Shen ancestral hall!!": "……陰陽眼？滾出沈家祠堂！！",
+  "Your Yin-Yang Eye suffered backlash! Forced shut back into the normal store...": "陰陽眼遭到反噬！被迫閉眼退回表世界……",
+  "YIN-YANG EYE PULSE! Entity stunned 1.2s — Slip past it!": "陰陽眼震懾！靈體僵直 1.2 秒 — 趁機脫身！",
+  "The air just went ice cold... Your Yin-Yang Eye burns. Press [Q] to open it!": "空氣驟冷……你的陰陽眼隱隱發燙。按 [Q] 睜開陰陽眼！",
+  "[WASD] Move   [E] Interact / Hand Item   [Tab] Shift Note   [R] Refuse   [Q] Open Yin-Yang Eye": "[WASD] 移動   [E] 互動/遞交   [Tab] 值班便條   [R] 拒絶接待   [Q] 睜開陰陽眼",
+  "[Q] YIN-YANG EYE OPEN (-Sanity)": "[Q] 陰陽眼已開（消耗心神）",
+  "[Q] Open Yin-Yang Eye (%ds)": "[Q] 睜開陰陽眼（{0}秒）",
+  "[Q] Open Yin-Yang Eye": "[Q] 睜開陰陽眼",
+  "[R] Refuse abnormal visitors — never refuse normal guests.  [Q] Open your Yin-Yang Eye if the air feels cold.": "[R] 拒絶異常訪客（切勿誤趕正常顧客）。若感到陰冷，按 [Q] 睜開陰陽眼。"
 }

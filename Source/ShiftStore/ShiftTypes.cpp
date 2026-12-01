@@ -133,7 +133,7 @@ namespace ShiftData
 
 			FShiftNightSpec N1;
 			N1.Title = TEXT("NIGHT 1");
-			N1.Intro = TEXT("02:00 AM. You took over the late shift at this corner store.\nRumor says a murder happened here years ago, though nobody talks about what happened.\nCheck your pocket note [Tab] for tonight's rule, refuse anyone abnormal [R], and press [Q] to glimpse the old scene if the store feels wrong.");
+			N1.Intro = TEXT("02:00 AM. Born with the Yin-Yang Eye, you took over the late shift at this corner store.\nRumor says a fatal fire happened here 18 years ago, and the last clerk vanished without a trace.\nCheck your pocket note [Tab] for tonight's rule, refuse anyone abnormal [R], and press [Q] to open your Yin-Yang Eye when the air turns cold.");
 			N1.Customers = { Customer(TEXT("Water"), false), Customer(TEXT("Noodles"), true, TEXT("Excuse me... where are the noodle cups?")), Customer(TEXT("Chips"), false) };
 			N1.OpeningTasks = { 3, 5 };
 			N1.Spills = 2; N1.TaskTimeLimit = 240.f; N1.bEerieEvents = true;

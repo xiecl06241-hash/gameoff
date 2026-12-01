@@ -320,5 +320,22 @@
   "TARNISHED BRASS KEY": "TARNISHED BRASS KEY",
   "Engraved with the character 'SHEN'. Fits the locked iron casket hidden beneath the rear ancestral altar in the Otherworld [Q].": "Engraved with the character 'SHEN'. Fits the locked iron casket hidden beneath the rear ancestral altar in the Otherworld [Q].",
   "FILE 06 / THE SOUL-BINDING DEED": "FILE 06 / THE SOUL-BINDING DEED",
-  "Sealed inside the iron casket: 'The hall feeds on fear and service. Name the dead, finish the third shift without surrendering the store, and the soul-binding deed burns to ash at dawn.'": "Sealed inside the iron casket: 'The hall feeds on fear and service. Name the dead, finish the third shift without surrendering the store, and the soul-binding deed burns to ash at dawn.'"
+  "Sealed inside the iron casket: 'The hall feeds on fear and service. Name the dead, finish the third shift without surrendering the store, and the soul-binding deed burns to ash at dawn.'": "Sealed inside the iron casket: 'The hall feeds on fear and service. Name the dead, finish the third shift without surrendering the store, and the soul-binding deed burns to ash at dawn.'",
+  "...Who let an outsider into the Shen hall?": "...Who let an outsider into the Shen hall?",
+  "...It burns... who bolted the hall doors from outside?!": "...It burns... who bolted the hall doors from outside?!",
+  "Lin Mo: ...Look at the old newspaper on the floor. Don't trust the manager.": "Lin Mo: ...Look at the old newspaper on the floor. Don't trust the manager.",
+  "Lin Mo: ...I never quit. The ledger on his desk has all our names...": "Lin Mo: ...I never quit. The ledger on his desk has all our names...",
+  "Lin Mo: ...The manager started the fire 18 years ago! Grab his brass key and burn the deed!": "Lin Mo: ...The manager started the fire 18 years ago! Grab his brass key and burn the deed!",
+  "Four night clerks vanished in two years — every six months like clockwork. Tucked behind the ledger is a faded land deed from 18 years ago: the manager bought the burned Shen plot for pennies right after the fire, and hires high-pay clerks to keep the ancestral incense lit in his place.": "Four night clerks vanished in two years — every six months like clockwork. Tucked behind the ledger is a faded land deed from 18 years ago: the manager bought the burned Shen plot for pennies right after the fire, and hires high-pay clerks to keep the ancestral incense lit in his place.",
+  "Sealed inside the iron casket: 'The arsonist bolted the doors from outside and raised a shop over our ashes. Do not guard his incense. Name the dead, survive until dawn, and the deed turns to ash so the Shen family may rest.'": "Sealed inside the iron casket: 'The arsonist bolted the doors from outside and raised a shop over our ashes. Do not guard his incense. Name the dead, survive until dawn, and the deed turns to ash so the Shen family may rest.'",
+  "02:00 AM. Born with the Yin-Yang Eye, you took over the late shift at this corner store.\nRumor says a fatal fire happened here 18 years ago, and the last clerk vanished without a trace.\nCheck your pocket note [Tab] for tonight's rule, refuse anyone abnormal [R], and press [Q] to open your Yin-Yang Eye when the air turns cold.": "02:00 AM. Born with the Yin-Yang Eye, you took over the late shift at this corner store.\nRumor says a fatal fire happened here 18 years ago, and the last clerk vanished without a trace.\nCheck your pocket note [Tab] for tonight's rule, refuse anyone abnormal [R], and press [Q] to open your Yin-Yang Eye when the air turns cold.",
+  "...Yin-Yang Eye? Get out of the Shen ancestral hall!!": "...Yin-Yang Eye? Get out of the Shen ancestral hall!!",
+  "Your Yin-Yang Eye suffered backlash! Forced shut back into the normal store...": "Your Yin-Yang Eye suffered backlash! Forced shut back into the normal store...",
+  "YIN-YANG EYE PULSE! Entity stunned 1.2s — Slip past it!": "YIN-YANG EYE PULSE! Entity stunned 1.2s — Slip past it!",
+  "The air just went ice cold... Your Yin-Yang Eye burns. Press [Q] to open it!": "The air just went ice cold... Your Yin-Yang Eye burns. Press [Q] to open it!",
+  "[WASD] Move   [E] Interact / Hand Item   [Tab] Shift Note   [R] Refuse   [Q] Open Yin-Yang Eye": "[WASD] Move   [E] Interact / Hand Item   [Tab] Shift Note   [R] Refuse   [Q] Open Yin-Yang Eye",
+  "[Q] YIN-YANG EYE OPEN (-Sanity)": "[Q] YIN-YANG EYE OPEN (-Sanity)",
+  "[Q] Open Yin-Yang Eye (%ds)": "[Q] Open Yin-Yang Eye ({0}s)",
+  "[Q] Open Yin-Yang Eye": "[Q] Open Yin-Yang Eye",
+  "[R] Refuse abnormal visitors — never refuse normal guests.  [Q] Open your Yin-Yang Eye if the air feels cold.": "[R] Refuse abnormal visitors — never refuse normal guests.  [Q] Open your Yin-Yang Eye if the air feels cold."
 }

@@ -21,6 +21,8 @@ public:
 	void OnGrabbedByMonster(AShiftCustomer* Monster, bool bUnseenAmbush);
 	void ReleaseFromGrab(bool bEscaped = true);
 	void ResetGrabCamera();
+	void StartResidentJumpscare(const FVector& FaceTarget, float TotalDuration = 1.15f);
+	bool IsInResidentJumpscare() const { return ResidentJumpscareTimeLeft > 0.f; }
 	void ApplyMouseLook(float DeltaX, float DeltaY);
 	bool IsGrabbed() const { return GrabbingMonster.IsValid(); }
 
@@ -43,6 +45,8 @@ public:
 	float SprintRecoverDelay = 0.f;
 	float PhaseSnapFovKick = 0.f;  // 0..1 dimensional camera punch on [Q] Phase Shift
 	float FootstepTimer = 0.f;
+	float ResidentBlackoutAlpha = 0.f; // 0..1 involuntary eye-close blackout at end of Steward jumpscare
+	float ResidentFlashAlpha = 0.f;    // 0..1 crimson startle flash during Steward jumpscare
 
 protected:
 	virtual void BeginPlay() override;
@@ -61,4 +65,8 @@ private:
 	bool bPrevInteractDown = false;
 	bool bPrevThrowDown = false;
 	FVector2D PreviousMenuMouse = FVector2D(-1.f, -1.f);
+	float ResidentJumpscareTimeLeft = 0.f;
+	float ResidentJumpscareTotal = 1.15f;
+	FVector ResidentJumpscareTarget = FVector::ZeroVector;
+	bool bResidentEjectedToNormal = false;
 };

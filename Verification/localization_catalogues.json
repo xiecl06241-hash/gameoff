@@ -6,11 +6,11 @@
     "zh-Hant",
     "zh-Hans"
   ],
-  "entries_per_pack": 322,
-  "source_strings_checked": 131,
+  "entries_per_pack": 339,
+  "source_strings_checked": 132,
   "font_characters_checked": {
-    "ja": 670,
-    "zh-Hant": 829,
-    "zh-Hans": 827
+    "ja": 699,
+    "zh-Hant": 859,
+    "zh-Hans": 857
   }
 }
