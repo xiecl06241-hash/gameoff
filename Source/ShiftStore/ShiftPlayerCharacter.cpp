@@ -1,6 +1,7 @@
 #include "ShiftPlayerCharacter.h"
 #include "ShiftLocalization.h"
 #include "ShiftItem.h"
+#include "ShiftClueActor.h"
 #include "ShiftTaskTarget.h"
 #include "ShiftCustomer.h"
 #include "ShiftDirector.h"
@@ -16,6 +17,9 @@
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "InputCoreTypes.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputActionValue.h"
 
 AShiftPlayerCharacter::AShiftPlayerCharacter()
 {
@@ -39,22 +43,109 @@ AShiftPlayerCharacter::AShiftPlayerCharacter()
 void AShiftPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
-	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC)
 	{
-		if (AShiftStoreGameMode* GM = GetWorld()->GetAuthGameMode<AShiftStoreGameMode>(); GM && GM->Phase == EShiftPhase::LanguageSelection)
-		{
-			GM->OpenLanguageSelection();
-			return;
-		}
+		return;
+	}
+
+	AShiftStoreGameMode* GM = GetWorld()
+		? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>()
+		: nullptr;
+
+	if (!GM)
+	{
+		return;
+	}
+
+	if (GM->Phase == EShiftPhase::LanguageSelection)
+	{
+		GM->OpenLanguageSelection();
+		return;
+	}
+
+	// 只有真正进入游戏时才强制 GameOnly。
+	// Title / NightIntro / Dawn / GameOver / Ending
+	// 由 AShiftPlayerController::UpdateUIInputMode() 统一处理。
+	if (GM->Phase == EShiftPhase::Working || GM->Phase == EShiftPhase::Cleanup)
+	{
 		PC->SetShowMouseCursor(false);
 		FInputModeGameOnly Mode;
 		PC->SetInputMode(Mode);
+	}
+	if (ULocalPlayer* LocalPlayer = PC->GetLocalPlayer())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem =
+			ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
+		{
+			if (GameplayContext)
+			{
+				Subsystem->AddMappingContext(GameplayContext, 0);
+			}
+		}
 	}
 }
 
 void AShiftPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
-	Super::SetupPlayerInputComponent(PlayerInputComponent);
+    Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+    UEnhancedInputComponent* EIC = Cast<UEnhancedInputComponent>(PlayerInputComponent);
+    if (!EIC)
+    {
+        return;
+    }
+
+    if (MoveAction)
+    {
+        EIC->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AShiftPlayerCharacter::OnMove);
+        EIC->BindAction(MoveAction, ETriggerEvent::Completed, this, &AShiftPlayerCharacter::OnMoveCompleted);
+    }
+
+    if (LookMouseAction)
+    {
+        EIC->BindAction(LookMouseAction, ETriggerEvent::Triggered, this, &AShiftPlayerCharacter::OnLookMouse);
+    }
+    if (LookGamepadAction)
+    {
+        EIC->BindAction(LookGamepadAction, ETriggerEvent::Triggered, this, &AShiftPlayerCharacter::OnLookGamepad);
+    }
+
+    if (InteractAction)
+    {
+        EIC->BindAction(InteractAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnInteractStarted);
+        EIC->BindAction(InteractAction, ETriggerEvent::Completed, this, &AShiftPlayerCharacter::OnInteractCompleted);
+    }
+    if (ThrowAction)
+    {
+        EIC->BindAction(ThrowAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnThrowStarted);
+        EIC->BindAction(ThrowAction, ETriggerEvent::Completed, this, &AShiftPlayerCharacter::OnThrowCompleted);
+    }
+
+    if (DropAction)
+    {
+        EIC->BindAction(DropAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnDrop);
+    }
+    if (TaskAction)
+    {
+        EIC->BindAction(TaskAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnTask);
+    }
+
+    if (SprintAction)
+    {
+        EIC->BindAction(SprintAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnSprintStarted);
+        EIC->BindAction(SprintAction, ETriggerEvent::Completed, this, &AShiftPlayerCharacter::OnSprintCompleted);
+    }
+
+    if (PauseAction)
+    {
+        EIC->BindAction(PauseAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnPause);
+    }
+    if (RulesAction)
+    {
+        EIC->BindAction(RulesAction, ETriggerEvent::Started, this, &AShiftPlayerCharacter::OnRules);
+    }
 }
 
 void AShiftPlayerCharacter::OnGrabbedByMonster(AShiftCustomer* Monster, bool bUnseenAmbush)
@@ -100,6 +191,10 @@ void AShiftPlayerCharacter::ResetGrabCamera()
 {
 	bGrabCameraActive = false;
 	GrabCameraTime = 0.f;
+	ResidentJumpscareTimeLeft = 0.f;
+	ResidentBlackoutAlpha = 0.f;
+	ResidentFlashAlpha = 0.f;
+	bResidentEjectedToNormal = false;
 	if (AController* C = GetController())
 	{
 		FRotator Rotation = C->GetControlRotation();
@@ -107,6 +202,31 @@ void AShiftPlayerCharacter::ResetGrabCamera()
 		C->SetControlRotation(Rotation);
 	}
 	FirstPersonCamera->SetFieldOfView(85.f);
+}
+
+void AShiftPlayerCharacter::StartResidentJumpscare(const FVector& FaceTarget, float TotalDuration)
+{
+	ResidentJumpscareTotal = FMath::Max(0.5f, TotalDuration);
+	ResidentJumpscareTimeLeft = ResidentJumpscareTotal;
+	ResidentJumpscareTarget = FaceTarget;
+	ResidentBlackoutAlpha = 0.f;
+	ResidentFlashAlpha = 1.f;
+	bResidentEjectedToNormal = false;
+	bIsSprinting = false;
+	CrosshairPrompt.Reset();
+	// Zero-frame snap straight onto the Steward's face + extreme close-up 50 deg FOV punch!
+	if (AController* C = GetController())
+	{
+		const FVector CamLoc = FirstPersonCamera ? FirstPersonCamera->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 64.f));
+		C->SetControlRotation((FaceTarget - CamLoc).Rotation());
+	}
+	if (FirstPersonCamera) { FirstPersonCamera->SetFieldOfView(50.f); }
+	if (AShiftStoreGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>() : nullptr)
+	{
+		GM->bRuleNoteOpen = false;
+		GM->RuleNoteAutoHideTimer = 0.f;
+		GM->CloseArchiveReader();
+	}
 }
 
 void AShiftPlayerCharacter::UpdateGrabCamera(float DeltaSeconds)
@@ -147,6 +267,10 @@ void AShiftPlayerCharacter::PickupItem(AShiftItem* Item)
 	// The full-size stock carton must sit below the view so the clerk can still follow aisle markers.
 	Item->SetActorRelativeLocation(Item->Kind == EShiftItemKind::Carton ? FVector(38.f, 5.f, -45.f) : FVector::ZeroVector);
 	Item->SetActorRelativeRotation(FRotator(0.f, -20.f, 0.f));
+	if (AShiftStoreGameMode* GM = GetWorld()->GetAuthGameMode<AShiftStoreGameMode>(); GM && !GM->IsAutomatedSession())
+	{
+		GM->PlayExternalOrSynthesizedCue(TEXT("cloth_rustle.wav"), 320.f, 0.08f, 0.30f);
+	}
 }
 
 FVector AShiftPlayerCharacter::ReleaseLocation(const AShiftItem& Item) const
@@ -177,6 +301,10 @@ void AShiftPlayerCharacter::DropHeldItem()
 		Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		Item->SetActorLocation(ReleaseLocation(*Item));
 		Item->SetHeld(false);
+		if (AShiftStoreGameMode* GM = GetWorld()->GetAuthGameMode<AShiftStoreGameMode>(); GM && !GM->IsAutomatedSession())
+		{
+			GM->PlayExternalOrSynthesizedCue(TEXT("item_drop.wav"), 180.f, 0.09f, 0.40f);
+		}
 	}
 }
 
@@ -229,12 +357,41 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	AShiftStoreGameMode* GM = GetWorld()->GetAuthGameMode<AShiftStoreGameMode>();
 	if (!PC || !GM) { return; }
+
 	UpdateGrabCamera(DeltaSeconds);
+
+	auto ResetTransientInput = [this]()
+	{
+		MoveInput = FVector2D::ZeroVector;
+		bSprintHeld = false;
+		bInteractHeld = false;
+		bInteractPressed = false;
+		bThrowHeld = false;
+		bThrowPressed = false;
+	};
+
 	if (AShiftPlayerController* ShiftPC = Cast<AShiftPlayerController>(PC); ShiftPC && ShiftPC->BlocksGameplayInput())
 	{
-		bPrevInteractDown = false;
-		bPrevThrowDown = false;
+		ResetTransientInput();
 		return;
+	}
+
+	// UMG 标题 / 语言弹窗 / 第一晚对话由 UMG 处理，禁止旧的按键逻辑重复响应。
+	if (AShiftPlayerController* ShiftPC = Cast<AShiftPlayerController>(PC))
+	{
+		if (!GM->IsAutomatedSession() && ShiftPC->UsesUMG()
+			&& (GM->Phase == EShiftPhase::Title
+				|| GM->Phase == EShiftPhase::LanguageSelection
+				|| (GM->Phase == EShiftPhase::NightIntro && GM->NightIndex == 0)))
+		{
+			ResetTransientInput();
+			return;
+		}
+	}
+
+	if (!CanAcceptGameplayInput())
+	{
+		ResetTransientInput();
 	}
 
 	if (GM->Phase == EShiftPhase::LanguageSelection)
@@ -247,11 +404,13 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 		{
 			GM->SelectedLanguage = (GM->SelectedLanguage + 1) % ShiftLoc::LanguageCount;
 		}
+
 		const FKey NumberKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
 		for (int32 Index = 0; Index < ShiftLoc::LanguageCount; ++Index)
 		{
 			if (PC->WasInputKeyJustPressed(NumberKeys[Index])) { GM->SelectedLanguage = Index; }
 		}
+
 		FVector2D Mouse;
 		bool bClickedChoice = false;
 		if (PC->GetMousePosition(Mouse.X, Mouse.Y))
@@ -260,6 +419,7 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 			const bool bMoved = PreviousMenuMouse.X >= 0.f && FVector2D::DistSquared(Mouse, PreviousMenuMouse) > 1.f;
 			int32 Width = 0, Height = 0;
 			PC->GetViewportSize(Width, Height);
+
 			if (bMoved || bClick)
 			{
 				for (int32 Index = 0; Index < ShiftLoc::LanguageCount; ++Index)
@@ -273,7 +433,9 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 			}
 			PreviousMenuMouse = Mouse;
 		}
+
 		ShiftLoc::SetLanguage(GM->SelectedLanguage, false);
+
 		if (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar) || bClickedChoice)
 		{
 			GM->ConfirmLanguage();
@@ -281,6 +443,7 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 		}
 		return;
 	}
+
 	if (GM->Phase == EShiftPhase::Title && PC->WasInputKeyJustPressed(EKeys::L))
 	{
 		GM->OpenLanguageSelection();
@@ -306,34 +469,112 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 
-	if (PC->WasInputKeyJustPressed(EKeys::Tab)) { GM->CycleGuidedTask(); }
+	// Involuntary Steward jumpscare lock (0.85s close-up shock + 0.30s eye-close blackout & forced eject to Normal)
+	if (ResidentJumpscareTimeLeft > 0.f)
+	{
+		ResidentJumpscareTimeLeft = FMath::Max(0.f, ResidentJumpscareTimeLeft - DeltaSeconds);
+		const float Elapsed = ResidentJumpscareTotal - ResidentJumpscareTimeLeft;
+		const bool bInBlackout = ResidentJumpscareTimeLeft <= 0.30f;
 
-	// Mouse look
+		if (!bInBlackout)
+		{
+			// 0.00s - 0.85s: violent close-up lock onto Steward's lunging face, 44 deg FOV & intense camera shake
+			const FVector CamLoc = FirstPersonCamera ? FirstPersonCamera->GetComponentLocation() : (GetActorLocation() + FVector(0.f, 0.f, 64.f));
+			FRotator LookRot = (ResidentJumpscareTarget - CamLoc).Rotation();
+			const float JitterAmp = FMath::Lerp(4.6f, 2.0f, FMath::Clamp(Elapsed / 0.85f, 0.f, 1.f));
+			LookRot.Pitch += FMath::Sin(Elapsed * 95.f) * JitterAmp;
+			LookRot.Yaw += FMath::Cos(Elapsed * 112.f) * JitterAmp;
+			LookRot.Roll = FMath::Sin(Elapsed * 82.f) * 9.5f;
+			PC->SetControlRotation(LookRot);
+			if (FirstPersonCamera)
+			{
+				FirstPersonCamera->SetFieldOfView(FMath::FInterpTo(FirstPersonCamera->FieldOfView, 44.f, DeltaSeconds, 18.f));
+			}
+			ResidentFlashAlpha = FMath::Clamp(1.f - Elapsed / 0.85f, 0.f, 1.f);
+			ResidentBlackoutAlpha = 0.f;
+		}
+		else
+		{
+			// 0.85s - 1.15s: slam Yin-Yang Eye shut (blackout) & forcibly eject player back to Normal world
+			ResidentFlashAlpha = 0.f;
+			ResidentBlackoutAlpha = 1.f;
+			if (!bResidentEjectedToNormal)
+			{
+				bResidentEjectedToNormal = true;
+				if (GM->Director && GM->Director->IsPlayerPhaseShifted())
+				{
+					GM->Director->ClearPlayerPhaseShift();
+				}
+				FRotator FlatRot = PC->GetControlRotation();
+				FlatRot.Roll = 0.f;
+				PC->SetControlRotation(FlatRot);
+				if (FirstPersonCamera) { FirstPersonCamera->SetFieldOfView(85.f); }
+			}
+		}
+
+		if (ResidentJumpscareTimeLeft <= 0.f)
+		{
+			ResidentBlackoutAlpha = 0.f;
+			ResidentFlashAlpha = 0.f;
+			FRotator CleanRot = PC->GetControlRotation();
+			CleanRot.Roll = 0.f;
+			PC->SetControlRotation(CleanRot);
+			if (FirstPersonCamera) { FirstPersonCamera->SetFieldOfView(85.f); }
+		}
+		return;
+	}
+
+	// Archive paper reader overlay: dismiss with [E] / [Space] / [Tab] / [LMB]
+	if (GM->bArchiveReaderOpen)
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::SpaceBar)
+			|| PC->WasInputKeyJustPressed(EKeys::Tab) || PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+		{
+			GM->CloseArchiveReader();
+			bPrevInteractDown = PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::LeftMouseButton);
+			bInteractPressed = false;
+		}
+		return;
+	}
+
+	if (PC->WasInputKeyJustPressed(EKeys::Tab)) { GM->ToggleRuleNote(); }
+	if (PC->WasInputKeyJustPressed(EKeys::V)) { GM->CycleGuidedTask(); }
+
+	// Arrow key look fallback for accessibility / headless testing (mouse & gamepad handled by Enhanced Input)
 	if (!IsGrabbed())
 	{
-	float MouseX = 0.f, MouseY = 0.f;
-	PC->GetInputMouseDelta(MouseX, MouseY);
-	ApplyMouseLook(MouseX, MouseY);
-	// Arrow key look fallback for accessibility / headless testing
-	if (PC->IsInputKeyDown(EKeys::Left))  { AddControllerYawInput(-70.f * DeltaSeconds); }
-	if (PC->IsInputKeyDown(EKeys::Right)) { AddControllerYawInput(70.f * DeltaSeconds); }
-	if (PC->IsInputKeyDown(EKeys::Up))    { AddControllerPitchInput(-50.f * DeltaSeconds); }
-	if (PC->IsInputKeyDown(EKeys::Down))  { AddControllerPitchInput(50.f * DeltaSeconds); }
+		if (PC->IsInputKeyDown(EKeys::Left))  { AddControllerYawInput(-70.f * DeltaSeconds); }
+		if (PC->IsInputKeyDown(EKeys::Right)) { AddControllerYawInput(70.f * DeltaSeconds); }
+		if (PC->IsInputKeyDown(EKeys::Up))    { AddControllerPitchInput(-50.f * DeltaSeconds); }
+		if (PC->IsInputKeyDown(EKeys::Down))  { AddControllerPitchInput(50.f * DeltaSeconds); }
 	}
 
 	// Movement & [Shift] Sprint (disabled while grabbed by a monster)
 	if (!IsGrabbed())
 	{
-		FVector Fwd = GetActorForwardVector(); Fwd.Z = 0.f; Fwd.Normalize();
-		FVector Right = GetActorRightVector(); Right.Z = 0.f; Right.Normalize();
-		bool bMovingInput = false;
-		if (PC->IsInputKeyDown(EKeys::W)) { AddMovementInput(Fwd, 1.f); bMovingInput = true; }
-		if (PC->IsInputKeyDown(EKeys::S)) { AddMovementInput(Fwd, -1.f); bMovingInput = true; }
-		if (PC->IsInputKeyDown(EKeys::D)) { AddMovementInput(Right, 1.f); bMovingInput = true; }
-		if (PC->IsInputKeyDown(EKeys::A)) { AddMovementInput(Right, -1.f); bMovingInput = true; }
+		FVector2D EffectiveMove = MoveInput;
+		if (EffectiveMove.IsNearlyZero())
+		{
+			if (PC->IsInputKeyDown(EKeys::W)) { EffectiveMove.Y += 1.f; }
+			if (PC->IsInputKeyDown(EKeys::S)) { EffectiveMove.Y -= 1.f; }
+			if (PC->IsInputKeyDown(EKeys::D)) { EffectiveMove.X += 1.f; }
+			if (PC->IsInputKeyDown(EKeys::A)) { EffectiveMove.X -= 1.f; }
+		}
+		const bool bMovingInput = !EffectiveMove.IsNearlyZero();
 
-		const bool bShiftKey = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+		if (bMovingInput)
+		{
+			const FRotator YawRotation(0.f, PC->GetControlRotation().Yaw, 0.f);
+			const FVector MoveForward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+			const FVector MoveRight = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+
+			AddMovementInput(MoveForward, EffectiveMove.Y);
+			AddMovementInput(MoveRight, EffectiveMove.X);
+		}
+
+		const bool bShiftKey = bSprintHeld || PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
 		bIsSprinting = bShiftKey && bMovingInput && Stamina > 1.f;
+
 		if (bIsSprinting)
 		{
 			Stamina = FMath::Max(0.f, Stamina - 24.f * DeltaSeconds);
@@ -347,11 +588,27 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 				Stamina = FMath::Min(100.f, Stamina + 34.f * DeltaSeconds);
 			}
 		}
+
 		const float BaseSpeed = GM->IsAutomatedSession() ? 260.f : 285.f;
 		GetCharacterMovement()->MaxWalkSpeed = bIsSprinting ? 435.f : BaseSpeed;
+		if (GetVelocity().Size2D() > 75.f)
+		{
+			FootstepTimer -= DeltaSeconds;
+			if (FootstepTimer <= 0.f)
+			{
+				FootstepTimer = bIsSprinting ? 0.30f : 0.46f;
+				GM->PlayFootstepCue(nullptr, bIsSprinting ? 0.36f : 0.20f);
+			}
+		}
+		else
+		{
+			FootstepTimer = FMath::Min(FootstepTimer, 0.12f);
+		}
 		if (!bGrabCameraActive)
 		{
-			FirstPersonCamera->SetFieldOfView(FMath::FInterpTo(FirstPersonCamera->FieldOfView, bIsSprinting ? 93.f : 85.f, DeltaSeconds, 10.f));
+			PhaseSnapFovKick = FMath::Max(0.f, PhaseSnapFovKick - DeltaSeconds * 4.5f);
+			const float TargetFov = (bIsSprinting ? 93.f : 85.f) + PhaseSnapFovKick * 11.f;
+			FirstPersonCamera->SetFieldOfView(FMath::FInterpTo(FirstPersonCamera->FieldOfView, TargetFov, DeltaSeconds, 14.f));
 		}
 	}
 	else
@@ -359,15 +616,27 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 		bIsSprinting = false;
 	}
 
-	const bool bInteractDown = PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::LeftMouseButton);
-	const bool bInteractJust = bInteractDown && !bPrevInteractDown;
-	bPrevInteractDown = bInteractDown;
+	// Active [Q] Dual-Reality Yin-Yang Eye Phase Shift
+	if (!IsGrabbed() && PC->WasInputKeyJustPressed(EKeys::Q))
+	{
+		if (GM->TryPlayerPhaseShift())
+		{
+			PhaseSnapFovKick = 1.f;
+		}
+	}
 
-	const bool bThrowDown = PC->IsInputKeyDown(EKeys::F) || PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->IsInputKeyDown(EKeys::Q);
-	const bool bThrowJust = bThrowDown && !bPrevThrowDown;
-	bPrevThrowDown = bThrowDown;
+	const bool bRawInteractDown = PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::LeftMouseButton);
+	const bool bInteractDown = bInteractHeld || bRawInteractDown;
+	const bool bInteractJust = bInteractPressed || (bRawInteractDown && !bPrevInteractDown);
+	bPrevInteractDown = bRawInteractDown;
+	bInteractPressed = false;
 
-	if (PC->WasInputKeyJustPressed(EKeys::G))
+	const bool bRawThrowDown = PC->IsInputKeyDown(EKeys::F) || PC->IsInputKeyDown(EKeys::RightMouseButton);
+	const bool bThrowJust = bThrowPressed || (bRawThrowDown && !bPrevThrowDown);
+	bPrevThrowDown = bRawThrowDown;
+	bThrowPressed = false;
+
+	if (!DropAction && PC->WasInputKeyJustPressed(EKeys::G))
 	{
 		DropHeldItem();
 	}
@@ -381,11 +650,14 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 			AShiftItem* Used = HeldItem.Get();
 			const FShiftProduct* Prod = ShiftData::FindProduct(Used->Sku);
 			const float StunSec = Prod ? Prod->StunSeconds : 2.f;
+
 			GM->OnItemBroken(Used, true);
 			ConsumeHeldItem();
 			Monster->Stun(StunSec);
 			ReleaseFromGrab();
-			GM->SetStatusBanner(ShiftLoc::Format(TEXT("Smashed monster with merchandise! Escaped (Stunned %.1fs)"), {FString::Printf(TEXT("%.1f"), StunSec)}), 2.5f);
+			GM->SetStatusBanner(ShiftLoc::Format(
+				TEXT("Smashed monster with merchandise! Escaped (Stunned %.1fs)"),
+				{ FString::Printf(TEXT("%.1f"), StunSec) }), 2.5f);
 			return;
 		}
 
@@ -398,7 +670,15 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 		{
 			StruggleProgress = FMath::Max(0.f, StruggleProgress - DeltaSeconds * 0.15f);
 		}
-		CrosshairPrompt = ShiftLoc::Format(TEXT("GRABBED! Hold/Mash [E] to struggle (%d%%)%s"), {LexToString(FMath::RoundToInt(StruggleProgress * 100.f)), FString((HeldItem.IsValid() && HeldItem->Kind == EShiftItemKind::Product) ? TEXT(" | [F/RMB] Smash with item!") : TEXT(""))});
+
+		CrosshairPrompt = ShiftLoc::Format(
+			TEXT("GRABBED! Hold/Mash [E] to struggle (%d%%)%s"),
+			{
+				LexToString(FMath::RoundToInt(StruggleProgress * 100.f)),
+				FString((HeldItem.IsValid() && HeldItem->Kind == EShiftItemKind::Product)
+					? TEXT(" | [F/RMB] Smash with item!")
+					: TEXT(""))
+			});
 
 		if (StruggleProgress >= 1.f)
 		{
@@ -408,10 +688,11 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 
-	UpdateFocusAndInteraction(DeltaSeconds, bInteractJust, bInteractDown, bThrowJust);
+	const bool bRefuseJust = PC->WasInputKeyJustPressed(EKeys::R);
+	UpdateFocusAndInteraction(DeltaSeconds, bInteractJust, bInteractDown, bThrowJust, bRefuseJust);
 }
 
-void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool bInteractJustPressed, bool bInteractDown, bool bThrowJustPressed)
+void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool bInteractJustPressed, bool bInteractDown, bool bThrowJustPressed, bool bRefuseJustPressed)
 {
 	AShiftStoreGameMode* GM = GetWorld()->GetAuthGameMode<AShiftStoreGameMode>();
 	CrosshairPrompt.Reset();
@@ -445,6 +726,66 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 		ECC_Visibility, FCollisionShape::MakeSphere(14.f), Params);
 
 	AActor* HitActor = bHit ? Hit.GetActor() : nullptr;
+
+	// 0a. Ringing back-office desk telephone (Night 2+ story event)
+	if (GM->bOfficePhoneRinging && (!GM->Director || !GM->Director->IsEffectiveShifted()))
+	{
+		const FVector PhonePos = GM->Director ? GM->Director->GetOfficePhoneLocation() : FVector(1135.f, 1490.f, 84.f);
+		const FVector ToPhone = PhonePos - Start;
+		const float DistToPhone = ToPhone.Size();
+		if (DistToPhone < 220.f && FVector::DotProduct(FirstPersonCamera->GetForwardVector(), ToPhone.GetSafeNormal()) > 0.65f)
+		{
+			CrosshairPrompt = ShiftLoc::Text(TEXT("[E] Answer Ringing Telephone"));
+			if (bInteractJustPressed)
+			{
+				GM->AnswerOfficePhone();
+			}
+			return;
+		}
+	}
+
+	// 0b. Collectible Story Archives & Tarnished Brass Key (hit or close gaze fallback)
+	AShiftClueActor* FocusedClue = Cast<AShiftClueActor>(HitActor);
+	if (!FocusedClue)
+	{
+		const bool bShifted = GM->Director && GM->Director->IsEffectiveShifted();
+		float BestDot = 0.84f;
+		for (const TWeakObjectPtr<AShiftClueActor>& CluePtr : GM->StoryClues)
+		{
+			AShiftClueActor* Candidate = CluePtr.Get();
+			if (!Candidate || !Candidate->IsCurrentlyVisible(GM->NightIndex, bShifted, GM->CollectedCluesMask, GM->bHasBrassKey, GM->bOfficePhoneAnswered)) { continue; }
+			const FVector ToClue = Candidate->GetActorLocation() - Start;
+			if (ToClue.Size() > 210.f) { continue; }
+			const float Dot = FVector::DotProduct(FirstPersonCamera->GetForwardVector(), ToClue.GetSafeNormal());
+			if (Dot > BestDot)
+			{
+				BestDot = Dot;
+				FocusedClue = Candidate;
+			}
+		}
+	}
+	if (FocusedClue)
+	{
+		if (FocusedClue->bIsBrassKey)
+		{
+			CrosshairPrompt = ShiftLoc::Text(TEXT("[E] Take Tarnished Brass Key"));
+		}
+		else if (FocusedClue->bRequiresBrassKey)
+		{
+			CrosshairPrompt = GM->bHasBrassKey
+				? ShiftLoc::Text(TEXT("[E] Unlock Iron Casket with Brass Key"))
+				: ShiftLoc::Text(TEXT("[E] Sealed Iron Casket (Requires Brass Key)"));
+		}
+		else
+		{
+			CrosshairPrompt = ShiftLoc::Text(TEXT("[E] Inspect Archive"));
+		}
+		if (bInteractJustPressed)
+		{
+			GM->InteractWithClue(FocusedClue);
+		}
+		return;
+	}
 
 	// 1. Task target (chore / spill / warehouse stock source)
 	if (AShiftTaskTarget* Task = Cast<AShiftTaskTarget>(HitActor))
@@ -529,11 +870,16 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 	{
 		if (Cust->State == ECustomerState::WaitingForHelp)
 		{
+			if (bRefuseJustPressed)
+			{
+				GM->OnCustomerRefused(Cust);
+				return;
+			}
 			const FString WantedLabel = ShiftData::ProductLabel(Cust->Spec.WantedSku);
-			if (Cust->Spec.bMonster && HeldItem.IsValid() && HeldItem->Kind == EShiftItemKind::Product && HeldItem->Sku == Cust->Spec.MonsterSku)
+			if (GM->IsAutomatedSession() && Cust->Spec.bMonster && HeldItem.IsValid() && HeldItem->Kind == EShiftItemKind::Product && HeldItem->Sku == Cust->Spec.MonsterSku)
 			{
 				const FString TrueLabel = ShiftData::ProductLabel(Cust->Spec.MonsterSku);
-				CrosshairPrompt = ShiftLoc::Format(TEXT("[E] Hand %s to Customer"), {FString(TrueLabel)});
+				CrosshairPrompt = ShiftLoc::Format(TEXT("[E] Hand %s to Customer  |  [R] Refuse"), {FString(TrueLabel)});
 				if (bInteractJustPressed)
 				{
 					ConsumeHeldItem();
@@ -542,7 +888,7 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 			}
 			else if (HeldItem.IsValid() && HeldItem->Kind == EShiftItemKind::Product && HeldItem->Sku == Cust->Spec.WantedSku)
 			{
-				CrosshairPrompt = ShiftLoc::Format(TEXT("[E] Hand %s to Customer"), {FString(WantedLabel)});
+				CrosshairPrompt = ShiftLoc::Format(TEXT("[E] Hand %s to Customer  |  [R] Refuse"), {FString(WantedLabel)});
 				if (bInteractJustPressed)
 				{
 					if (Cust->Spec.bMonster)
@@ -559,18 +905,33 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 			}
 			else
 			{
-				// Never spoil the monster's true item on the crosshair; the player must observe visual tells and check the Shift Rules!
-				CrosshairPrompt = ShiftLoc::Format(TEXT("Customer: \"%s\" (Bring %s)"), {FString(Cust->Spec.Line.IsEmpty() ? TEXT("Can you find this for me?") : *Cust->Spec.Line), FString(WantedLabel)});
+				// Never spoil the monster's true item on the crosshair; the player must observe visual tells and check the Shift Note!
+				CrosshairPrompt = ShiftLoc::Format(TEXT("Customer: \"%s\" (Bring %s)  |  [R] Refuse"), {FString(Cust->Spec.Line.IsEmpty() ? TEXT("Can you find this for me?") : *Cust->Spec.Line), FString(WantedLabel)});
 			}
 			return;
 		}
 		if (Cust->State == ECustomerState::WaitingAtCheckout)
 		{
-			CrosshairPrompt = TEXT("[E] Ring Up Customer at Checkout");
+			if (bRefuseJustPressed)
+			{
+				GM->OnCustomerRefused(Cust);
+				return;
+			}
+			CrosshairPrompt = TEXT("[E] Ring Up Customer at Checkout  |  [R] Refuse");
 			if (bInteractJustPressed)
 			{
 				GM->OnCheckoutCompleted(Cust);
 			}
+			return;
+		}
+		if (!Cust->IsMonsterActive() && Cust->State != ECustomerState::Leaving)
+		{
+			if (bRefuseJustPressed)
+			{
+				GM->OnCustomerRefused(Cust);
+				return;
+			}
+			CrosshairPrompt = TEXT("[R] Refuse Service");
 			return;
 		}
 		if (Cust->IsMonsterActive())
@@ -580,9 +941,10 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 		}
 	}
 
-	// 3. Checkout Register / Scanner / Counter
+	// 3. Checkout Register / Scanner / Counter (or Ancestral Hall Shrine in Otherworld)
 	if (HitActor)
 	{
+		const bool bInAncestralHall = GM->Director && GM->Director->IsEffectiveShifted();
 		const FString Label = HitActor->GetName();
 		const bool bIsCheckout = HitActor->ActorHasTag(TEXT("Interactive.Scanner"))
 			|| FVector::Dist2D(Hit.ImpactPoint, ShiftData::RegisterLocation) < 135.f;
@@ -594,9 +956,13 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 				if (C->IsMonsterActive())
 				{
 					const FString Demanded = ShiftData::ProductLabel(C->Spec.MonsterSku);
-					if (HeldItem.IsValid() && HeldItem->Kind == EShiftItemKind::Product && HeldItem->Sku == C->Spec.MonsterSku)
+					const bool bValidLostDelivery = HeldItem.IsValid() && HeldItem->Kind == EShiftItemKind::Product
+						&& HeldItem->Sku == C->Spec.MonsterSku && (GM->IsAutomatedSession() || HeldItem->bLostItem);
+					if (bValidLostDelivery)
 					{
-						CrosshairPrompt = ShiftLoc::Format(TEXT("[E] Deliver %s to appease the entity!"), {FString(Demanded)});
+						CrosshairPrompt = ShiftLoc::Format(bInAncestralHall
+							? TEXT("[E] Offer %s at the shrine to appease the spirit!")
+							: TEXT("[E] Deliver %s to appease the entity!"), {FString(Demanded)});
 						if (bInteractJustPressed)
 						{
 							ConsumeHeldItem();
@@ -604,10 +970,17 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 						}
 						return;
 					}
-					CrosshairPrompt = ShiftLoc::Format(TEXT("Checkout: Bring [%s] here to banish the entity"), {FString(Demanded)});
+					if (HeldItem.IsValid() && HeldItem->Kind == EShiftItemKind::Product && HeldItem->Sku == C->Spec.MonsterSku && !HeldItem->bLostItem)
+					{
+						CrosshairPrompt = TEXT("Not its lost item! Find the red-glowing lost item spawned in the store!");
+						return;
+					}
+					CrosshairPrompt = ShiftLoc::Format(bInAncestralHall
+						? TEXT("Ancestral Shrine: Follow the cyan beacon and offer the Cursed Relic [%s] here")
+						: TEXT("Checkout: Bring the cyan-glowing [%s] here to banish the entity"), {FString(Demanded)});
 					return;
 				}
-				if (C->State == ECustomerState::WaitingAtCheckout)
+				if (C->State == ECustomerState::WaitingAtCheckout && !bInAncestralHall)
 				{
 					CrosshairPrompt = TEXT("[E] Ring Up Customer");
 					if (bInteractJustPressed)
@@ -617,10 +990,19 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 					return;
 				}
 			}
+			if (bInAncestralHall && !GM->IsAutomatedSession())
+			{
+				CrosshairPrompt = GM->NightIndex == 0
+					? TEXT("Three incense sticks still smolder on the shrine... yet the ash is soaking wet.")
+					: (GM->NightIndex == 1
+						? TEXT("Only two incense sticks remain lit. Someone was just kneeling here.")
+						: TEXT("One last incense stick flickers before the tablet. The name on it looks familiar..."));
+				return;
+			}
 		}
 
-		// 4. Oden station — take a hot broth cup to throw at the monster
-		if (HitActor->ActorHasTag(TEXT("Interactive.Oden")))
+		// 4. Oden station — hidden inside the Otherworld ancestral hall
+		if (HitActor->ActorHasTag(TEXT("Interactive.Oden")) && (!bInAncestralHall || GM->IsAutomatedSession()))
 		{
 			if (HeldItem.IsValid())
 			{
@@ -646,8 +1028,8 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 			return;
 		}
 
-		// Put merchandise back: aim a held (non-demanded) product at any shelf, cooler or display prop.
-		if (HeldItem.IsValid() && HeldItem->Kind == EShiftItemKind::Product && !HeldItem->bLostItem && !HeldItem->bHotCup)
+		// Put merchandise back: only available in Normal convenience store state (hidden shelves in Otherworld must not prompt)
+		if ((!bInAncestralHall || GM->IsAutomatedSession()) && HeldItem.IsValid() && HeldItem->Kind == EShiftItemKind::Product && !HeldItem->bLostItem && !HeldItem->bHotCup)
 		{
 			const FString HitName = HitActor->GetName();
 			const bool bShelfLike = HitActor->ActorHasTag(TEXT("Fixture.Shelf")) || HitActor->ActorHasTag(TEXT("Interactive.FridgeDoor"))
@@ -670,7 +1052,9 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 				CrosshairPrompt = ShiftLoc::Text(TEXT("Hands full. Put it back on a shelf, or press [G] to drop it."));
 				return;
 			}
-			CrosshairPrompt = ShiftLoc::Format(TEXT("[E] Pick up %s"), {FString(ShiftItem->DisplayName())});
+			CrosshairPrompt = ShiftItem->bLostItem
+				? ShiftLoc::Format(TEXT("[E] Take Cursed Relic (%s) -> Offer at Shrine!"), {FString(ShiftItem->DisplayName())})
+				: ShiftLoc::Format(TEXT("[E] Pick up %s"), {FString(ShiftItem->DisplayName())});
 			if (bInteractJustPressed)
 			{
 				PickupItem(ShiftItem);
@@ -698,7 +1082,29 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 			return;
 		}
 
-		// 7. Hero product props or shelf display stock -> pick up a carryable product
+		// 7. In the Otherworld ancestral hall, never grab invisible modern shelves — show atmospheric environmental whispers instead!
+		if (bInAncestralHall && !GM->IsAutomatedSession())
+		{
+			if (FVector::Dist2D(Hit.ImpactPoint, FVector(800.f, 450.f, 0.f)) < 145.f)
+			{
+				CrosshairPrompt = GM->NightIndex == 0
+					? TEXT("A sealed black wooden coffin... deep scratch marks line the inner seam.")
+					: (GM->NightIndex == 1
+						? TEXT("The coffin lid has slid open a crack... freezing damp air seeps out.")
+						: TEXT("The coffin lid lies overturned. Inside is completely empty."));
+			}
+			else if (FVector::Dist2D(Hit.ImpactPoint, FVector(800.f, 972.f, 0.f)) < 135.f)
+			{
+				CrosshairPrompt = TEXT("A faded memorial table... two pale green flames refuse to go out.");
+			}
+			else if (GM->Director && GM->Director->IsMonsterShifted() && (HitActor->ActorHasTag(TEXT("Fixture.Shelf")) || HitActor->GetName().Contains(TEXT("Gondola"))))
+			{
+				CrosshairPrompt = TEXT("Press [Q] to snap back to the store for 2.5s — or pull the corridor breaker.");
+			}
+			return;
+		}
+
+		// 7b. Hero product props or shelf display stock -> pick up a carryable product
 		const FName Sku = ExtractSkuTag(HitActor);
 		const bool bTakeTarget = !Sku.IsNone() || HitActor->ActorHasTag(TEXT("Fixture.Shelf")) || HitActor->ActorHasTag(TEXT("Interactive.FridgeDoor"))
 			|| HitActor->GetName().Contains(TEXT("Fridge")) || HitActor->GetName().Contains(TEXT("WallShelf")) || HitActor->GetName().Contains(TEXT("Drinks"));
@@ -766,4 +1172,155 @@ void AShiftPlayerCharacter::UpdateFocusAndInteraction(float DeltaSeconds, bool b
 			}
 		}
 	}
+}
+bool AShiftPlayerCharacter::CanAcceptGameplayInput() const
+{
+    AShiftPlayerController* PC =
+        Cast<AShiftPlayerController>(GetController());
+
+    const AShiftStoreGameMode* GM = GetWorld()
+        ? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>()
+        : nullptr;
+
+    return PC
+        && !PC->BlocksGameplayInput()
+        && !IsInResidentJumpscare()
+        && GM
+        && !GM->bArchiveReaderOpen
+        && (GM->Phase == EShiftPhase::Working
+            || GM->Phase == EShiftPhase::Cleanup);
+}
+void AShiftPlayerCharacter::OnMove(const FInputActionValue& Value)
+{
+    if (!CanAcceptGameplayInput())
+    {
+        MoveInput = FVector2D::ZeroVector;
+        return;
+    }
+
+    MoveInput = Value.Get<FVector2D>();
+}
+
+void AShiftPlayerCharacter::OnMoveCompleted(const FInputActionValue&)
+{
+    MoveInput = FVector2D::ZeroVector;
+}
+void AShiftPlayerCharacter::OnLookMouse(const FInputActionValue& Value)
+{
+    if (!CanAcceptGameplayInput() || IsGrabbed())
+    {
+        return;
+    }
+
+    const FVector2D Delta = Value.Get<FVector2D>();
+    ApplyMouseLook(Delta.X, Delta.Y);
+}
+
+void AShiftPlayerCharacter::OnLookGamepad(const FInputActionValue& Value)
+{
+    if (!CanAcceptGameplayInput() || IsGrabbed())
+    {
+        return;
+    }
+
+    const FVector2D Delta = Value.Get<FVector2D>() * GamepadLookScale;
+    ApplyMouseLook(Delta.X, Delta.Y);
+}
+void AShiftPlayerCharacter::OnInteractStarted(const FInputActionValue&)
+{
+    if (!CanAcceptGameplayInput())
+    {
+        return;
+    }
+
+    bInteractHeld = true;
+    bInteractPressed = true;
+}
+
+void AShiftPlayerCharacter::OnInteractCompleted(const FInputActionValue&)
+{
+    bInteractHeld = false;
+}
+
+void AShiftPlayerCharacter::OnThrowStarted(const FInputActionValue&)
+{
+    if (!CanAcceptGameplayInput())
+    {
+        return;
+    }
+    // [Q] is reserved for opening the Yin-Yang Eye; ignore IMC_Gameplay's legacy Q -> IA_Throw mapping.
+    if (APlayerController* PC = Cast<APlayerController>(GetController()))
+    {
+        if (PC->IsInputKeyDown(EKeys::Q) && !PC->IsInputKeyDown(EKeys::F) && !PC->IsInputKeyDown(EKeys::RightMouseButton))
+        {
+            return;
+        }
+    }
+
+    bThrowHeld = true;
+    bThrowPressed = true;
+}
+
+void AShiftPlayerCharacter::OnThrowCompleted(const FInputActionValue&)
+{
+    bThrowHeld = false;
+}
+void AShiftPlayerCharacter::OnDrop(const FInputActionValue&)
+{
+    if (CanAcceptGameplayInput())
+    {
+        DropHeldItem();
+    }
+}
+
+void AShiftPlayerCharacter::OnTask(const FInputActionValue&)
+{
+    if (!CanAcceptGameplayInput())
+    {
+        return;
+    }
+    // [Tab] is reserved for the pocket Shift Note; [V] and gamepad shoulder cycle guided tasks.
+    if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->IsInputKeyDown(EKeys::Tab))
+    {
+        return;
+    }
+
+    if (AShiftStoreGameMode* GM = GetWorld()->GetAuthGameMode<AShiftStoreGameMode>())
+    {
+        GM->CycleGuidedTask();
+    }
+}
+void AShiftPlayerCharacter::OnSprintStarted(const FInputActionValue&)
+{
+    bSprintHeld = CanAcceptGameplayInput();
+}
+
+void AShiftPlayerCharacter::OnSprintCompleted(const FInputActionValue&)
+{
+    bSprintHeld = false;
+}
+void AShiftPlayerCharacter::OnPause(const FInputActionValue&)
+{
+    if (AShiftPlayerController* PC = Cast<AShiftPlayerController>(GetController()))
+    {
+        PC->TogglePauseMenu();
+    }
+}
+
+void AShiftPlayerCharacter::OnRules(const FInputActionValue&)
+{
+    if (!CanAcceptGameplayInput())
+    {
+        return;
+    }
+    // [R] is reserved for actively refusing disguised customers; ignore legacy R -> IA_Rules mapping.
+    if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->IsInputKeyDown(EKeys::R))
+    {
+        return;
+    }
+
+    if (AShiftStoreGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AShiftStoreGameMode>() : nullptr)
+    {
+        GM->ToggleRuleNote();
+    }
 }

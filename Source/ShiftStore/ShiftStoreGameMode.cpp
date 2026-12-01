@@ -9,6 +9,8 @@
 #include "ShiftTaskTarget.h"
 #include "ShiftCustomer.h"
 #include "ShiftItem.h"
+#include "ShiftClueActor.h"
+#include "ShiftResidentActor.h"
 #include "ShiftSaveGame.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
@@ -18,6 +20,7 @@
 #include "Components/TextRenderComponent.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "Misc/FileHelper.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "GameFramework/PlayerController.h"
@@ -26,13 +29,31 @@ const FString AShiftStoreGameMode::PlayerSaveSlotName(TEXT("ShiftStoreSlot"));
 
 namespace
 {
+struct FCachedPcm
+{
+	int64 FileSize = 0;
+	int32 Rate = 0;
+	int32 Channels = 0;
+	TArray<uint8> Pcm;
+};
+
 USoundWaveProcedural* LoadPcmCue(UObject* Outer, const FString& FileName)
 {
 	if (FPaths::GetCleanFilename(FileName) != FileName || !FileName.EndsWith(TEXT(".wav"))) { return nullptr; }
-	TArray<uint8> Bytes;
 	const FString Path = FPaths::ProjectContentDir() / TEXT("Localization/Audio") / FileName;
 	const int64 FileSize = IFileManager::Get().FileSize(*Path);
 	if (FileSize < 12 || FileSize > 64 * 1024 * 1024) { return nullptr; }
+	static TMap<FString, FCachedPcm> Cache;
+	if (const FCachedPcm* Hit = Cache.Find(FileName); Hit && Hit->FileSize == FileSize)
+	{
+		USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(Outer);
+		Wave->SetSampleRate(Hit->Rate);
+		Wave->NumChannels = Hit->Channels;
+		Wave->Duration = float(Hit->Pcm.Num()) / (Hit->Rate * Hit->Channels * 2);
+		Wave->QueueAudio(Hit->Pcm.GetData(), Hit->Pcm.Num());
+		return Wave;
+	}
+	TArray<uint8> Bytes;
 	if (!FFileHelper::LoadFileToArray(Bytes, *Path) || Bytes.Num() < 12 || Bytes.Num() > 64 * 1024 * 1024) { return nullptr; }
 	const auto Read16 = [&Bytes](int32 At) { return uint16(Bytes[At]) | (uint16(Bytes[At + 1]) << 8); };
 	const auto Read32 = [&Bytes](int32 At) { return uint32(Bytes[At]) | (uint32(Bytes[At + 1]) << 8) | (uint32(Bytes[At + 2]) << 16) | (uint32(Bytes[At + 3]) << 24); };
@@ -66,21 +87,79 @@ USoundWaveProcedural* LoadPcmCue(UObject* Outer, const FString& FileName)
 		Cursor = Next + (Size & 1);
 	}
 	if (!Rate || !DataSize || DataSize % BlockAlign) { return nullptr; }
+	FCachedPcm Entry;
+	Entry.FileSize = FileSize;
+	Entry.Rate = Rate;
+	Entry.Channels = Channels;
+	Entry.Pcm.Append(Bytes.GetData() + DataOffset, DataSize);
+	Cache.Add(FileName, MoveTemp(Entry));
+	const FCachedPcm& Stored = Cache[FileName];
 	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(Outer);
-	Wave->SetSampleRate(Rate);
-	Wave->NumChannels = Channels;
-	Wave->Duration = float(DataSize) / (Rate * BlockAlign);
-	Wave->QueueAudio(Bytes.GetData() + DataOffset, DataSize);
+	Wave->SetSampleRate(Stored.Rate);
+	Wave->NumChannels = Stored.Channels;
+	Wave->Duration = float(Stored.Pcm.Num()) / (Stored.Rate * BlockAlign);
+	Wave->QueueAudio(Stored.Pcm.GetData(), Stored.Pcm.Num());
 	return Wave;
 }
+}
+
+void AShiftStoreGameMode::PlayOneShotWave(USoundWaveProcedural* Wave, float DurationSec, float Volume, const FVector* OptionalWorldLocation)
+{
+	if (!Wave) { return; }
+	// Cap concurrent procedural one-shots so UE5's 32-channel AudioMixer can NEVER starve and go silent!
+	while (ActiveOneShotAudio.Num() >= 14)
+	{
+		FOneShotAudioSlot Oldest = ActiveOneShotAudio[0];
+		ActiveOneShotAudio.RemoveAt(0);
+		if (UAudioComponent* C = Oldest.Comp.Get())
+		{
+			C->Stop();
+			C->DestroyComponent();
+		}
+		if (USoundWaveProcedural* W = Oldest.Wave.Get())
+		{
+			RetainerWaves.Remove(W);
+		}
+	}
+
+	UAudioComponent* Comp = OptionalWorldLocation
+		? UGameplayStatics::SpawnSoundAtLocation(this, Wave, *OptionalWorldLocation, FRotator::ZeroRotator, Volume, 1.f, 0.f, nullptr, nullptr, true)
+		: UGameplayStatics::SpawnSound2D(this, Wave, Volume, 1.f, 0.f, nullptr, false, true);
+	if (Comp)
+	{
+		RetainerWaves.Add(Wave);
+		ActiveOneShotAudio.Add({ Comp, Wave, FMath::Clamp(DurationSec + 0.14f, 0.18f, 6.0f) });
+	}
+}
+
+void AShiftStoreGameMode::TickOneShotAudio(float DeltaSeconds)
+{
+	for (int32 i = ActiveOneShotAudio.Num() - 1; i >= 0; --i)
+	{
+		FOneShotAudioSlot& Slot = ActiveOneShotAudio[i];
+		Slot.TimeLeft -= DeltaSeconds;
+		UAudioComponent* Comp = Slot.Comp.Get();
+		if (Slot.TimeLeft <= 0.f || !Comp || !Comp->IsPlaying())
+		{
+			if (Comp)
+			{
+				Comp->Stop();
+				Comp->DestroyComponent();
+			}
+			if (USoundWaveProcedural* W = Slot.Wave.Get())
+			{
+				RetainerWaves.Remove(W);
+			}
+			ActiveOneShotAudio.RemoveAt(i);
+		}
+	}
 }
 
 bool AShiftStoreGameMode::PlayExternalOrSynthesizedCue(const FString& WavFileName, float FallbackFreqHz, float FallbackDurationSec, float Volume, bool bFallbackNoise, const FVector* OptionalWorldLocation)
 {
 	if (USoundWaveProcedural* Wave = LoadPcmCue(this, WavFileName))
 	{
-		if (OptionalWorldLocation) { UGameplayStatics::PlaySoundAtLocation(this, Wave, *OptionalWorldLocation, Volume); }
-		else { UGameplayStatics::PlaySound2D(this, Wave, Volume); }
+		PlayOneShotWave(Wave, Wave->Duration, Volume, OptionalWorldLocation);
 		return true;
 	}
 	PlaySynthesizedCue(FallbackFreqHz, FallbackDurationSec, Volume, bFallbackNoise);
@@ -90,7 +169,15 @@ bool AShiftStoreGameMode::PlayExternalOrSynthesizedCue(const FString& WavFileNam
 AShiftStoreGameMode::AShiftStoreGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
 	DefaultPawnClass = AShiftPlayerCharacter::StaticClass();
+	static ConstructorHelpers::FClassFinder<APawn> PlayerPawnBP(
+		TEXT("/Game/ShiftStore/Blueprints/BP_ShiftPlayerCharacter"));
+	if (PlayerPawnBP.Class)
+	{
+		DefaultPawnClass = PlayerPawnBP.Class;
+	}
+
 	PlayerControllerClass = AShiftPlayerController::StaticClass();
 	HUDClass = AShiftHUD::StaticClass();
 }
@@ -138,6 +225,8 @@ void AShiftStoreGameMode::BeginPlay()
 		BreakerBoxTarget = Breaker;
 	}
 
+	SpawnStoryClues();
+	SpawnResidents();
 	SetupProceduralAudio();
 
 	// If launched with -ShiftAutoStart or -ShiftSelfTest, jump straight into working state
@@ -160,6 +249,7 @@ void AShiftStoreGameMode::BeginPlay()
 		return;
 	}
 	bHasSavedProgress = LoadProgress();
+
 	if (FParse::Param(*CmdLine, TEXT("ShiftAutoStart")))
 	{
 		StartNight(NightIndex);
@@ -193,10 +283,21 @@ void AShiftStoreGameMode::ConfirmLanguage()
 {
 	if (Phase != EShiftPhase::LanguageSelection || !ShiftLoc::SetLanguage(SelectedLanguage)) { return; }
 	Phase = EShiftPhase::Title;
-	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	if (AShiftPlayerController* PC = Cast<AShiftPlayerController>(GetWorld()->GetFirstPlayerController()))
 	{
-		PC->SetShowMouseCursor(false);
-		PC->SetInputMode(FInputModeGameOnly());
+		if (PC->UsesUMG())
+		{
+			PC->SetShowMouseCursor(true);
+			FInputModeGameAndUI Mode;
+			Mode.SetHideCursorDuringCapture(false);
+			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			PC->SetInputMode(Mode);
+		}
+		else
+		{
+			PC->SetShowMouseCursor(false);
+			PC->SetInputMode(FInputModeGameOnly());
+		}
 	}
 }
 
@@ -233,10 +334,49 @@ void AShiftStoreGameMode::SetupProceduralAudio()
 	}
 	HumWave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
 	FridgeHumComp = UGameplayStatics::SpawnSoundAtLocation(this, HumWave, FridgePos, FRotator::ZeroRotator, 0.45f, 1.f, 0.f);
+
+	// Low hollow ancestral-hall wind drone for the Chinese-horror Otherworld (cross-fades with FridgeHumComp)
+	USoundWaveProcedural* WindWave = NewObject<USoundWaveProcedural>(this);
+	WindWave->SetSampleRate(22050);
+	WindWave->NumChannels = 1;
+	WindWave->Duration = INDEFINITELY_LOOPING_DURATION;
+	WindWave->SoundGroup = SOUNDGROUP_Effects;
+	WindWave->bLooping = true;
+	TArray<int16> WindPcm;
+	WindPcm.SetNumUninitialized(Samples);
+	float SmoothNoise = 0.f;
+	for (int32 i = 0; i < Samples; ++i)
+	{
+		const float T = static_cast<float>(i) / 22050.f;
+		SmoothNoise = SmoothNoise * 0.96f + FMath::FRandRange(-1.f, 1.f) * 0.04f;
+		const float Mod = 0.65f + 0.35f * FMath::Sin(2.f * PI * 0.35f * T);
+		const float Drone = 0.45f * FMath::Sin(2.f * PI * 41.f * T) + 0.25f * FMath::Sin(2.f * PI * 61.5f * T) + SmoothNoise * 1.4f;
+		WindPcm[i] = static_cast<int16>(FMath::Clamp(Drone * Mod * 4200.f, -32000.f, 32000.f));
+	}
+	WindWave->QueueAudio(reinterpret_cast<const uint8*>(WindPcm.GetData()), WindPcm.Num() * sizeof(int16));
+	OtherworldAmbienceComp = UGameplayStatics::SpawnSound2D(this, WindWave, 0.001f);
 }
 
-void AShiftStoreGameMode::PlayHeartbeatCue(float Tension)
+void AShiftStoreGameMode::PlayFootstepCue(const FVector* OptionalWorldLocation, float Volume)
 {
+	if (bAutomatedSession) { return; }
+	const int32 Index = FMath::RandRange(1, 6);
+	const FString Name = FString::Printf(TEXT("footstep_%02d.wav"), Index);
+	if (USoundWaveProcedural* Wave = LoadPcmCue(this, Name))
+	{
+		PlayOneShotWave(Wave, Wave->Duration, Volume, OptionalWorldLocation);
+	}
+}
+
+void AShiftStoreGameMode::PlayHeartbeatCue(float Tension, bool bReverb)
+{
+	const float Vol = FMath::Lerp(0.24f, 0.58f, FMath::Clamp(Tension, 0.f, 1.f));
+	const FString Wav = bReverb ? TEXT("heartbeat_reverb.wav") : (Tension > 0.65f ? TEXT("heartbeat_fast.wav") : TEXT("heartbeat.wav"));
+	if (USoundWaveProcedural* Wave = LoadPcmCue(this, Wav))
+	{
+		PlayOneShotWave(Wave, Wave->Duration, Vol);
+		return;
+	}
 	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
 	Wave->SetSampleRate(22050);
 	Wave->NumChannels = 1;
@@ -244,7 +384,6 @@ void AShiftStoreGameMode::PlayHeartbeatCue(float Tension)
 	const int32 Samples = FMath::RoundToInt(22050.f * 0.28f);
 	TArray<int16> Pcm;
 	Pcm.SetNumUninitialized(Samples);
-	const float Vol = FMath::Lerp(0.18f, 0.46f, FMath::Clamp(Tension, 0.f, 1.f));
 	for (int32 i = 0; i < Samples; ++i)
 	{
 		const float T = static_cast<float>(i) / 22050.f;
@@ -256,7 +395,35 @@ void AShiftStoreGameMode::PlayHeartbeatCue(float Tension)
 		Pcm[i] = static_cast<int16>(FMath::Clamp(Sig * Env * Vol * 28000.f, -32000.f, 32000.f));
 	}
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
-	UGameplayStatics::PlaySound2D(this, Wave);
+	PlayOneShotWave(Wave, 0.28f, 1.f);
+}
+
+void AShiftStoreGameMode::PlayJumpscareStinger()
+{
+	if (bAutomatedSession) { return; }
+	// Layered horror stinger: 60Hz sub-bass chest slam + dissonant metallic shriek + burst transient
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
+	Wave->SetSampleRate(22050);
+	Wave->NumChannels = 1;
+	const float Dur = 0.78f;
+	Wave->Duration = Dur;
+	const int32 Samples = FMath::RoundToInt(22050.f * Dur);
+	TArray<int16> Pcm;
+	Pcm.SetNumUninitialized(Samples);
+	for (int32 i = 0; i < Samples; ++i)
+	{
+		const float T = static_cast<float>(i) / 22050.f;
+		const float Env = (T < 0.015f) ? (T / 0.015f) : FMath::Exp(-(T - 0.015f) * 3.1f);
+		const float SubSlam = 0.55f * FMath::Sin(2.f * PI * (62.f - T * 22.f) * T);
+		const float Shriek = 0.28f * FMath::Sin(2.f * PI * (730.f + 160.f * FMath::Sin(T * 52.f)) * T)
+			+ 0.24f * FMath::Sin(2.f * PI * 1118.f * T)
+			+ 0.18f * FMath::Sin(2.f * PI * 1640.f * T);
+		const float BurstNoise = (T < 0.16f ? 0.55f : 0.22f) * FMath::FRandRange(-1.f, 1.f);
+		const float SampleVal = FMath::Clamp((SubSlam + Shriek + BurstNoise) * Env, -1.f, 1.f);
+		Pcm[i] = static_cast<int16>(SampleVal * 31500.f);
+	}
+	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
+	PlayOneShotWave(Wave, Dur, 1.1f);
 }
 
 void AShiftStoreGameMode::BuildNightCustomerRoster()
@@ -264,35 +431,55 @@ void AShiftStoreGameMode::BuildNightCustomerRoster()
 	ActiveNightCustomers = CurrentNightSpec().Customers;
 	if (bAutomatedSession || ActiveNightCustomers.IsEmpty()) { return; }
 
-	// Night 1 gets an early disguised entity on customer #3 so the very first night has real stakes.
-	if (NightIndex == 0 && ActiveNightCustomers.Num() >= 3)
+	// Night 1 hooks judges within the first 45 seconds: customer #2 is already a disguised entity!
+	if (NightIndex == 0 && ActiveNightCustomers.Num() >= 2)
 	{
-		FShiftCustomerSpec& C3 = ActiveNightCustomers[2];
-		C3.bAsksHelp = true;
-		C3.bMonster = true;
-		C3.Line = TEXT("Excuse me... could you grab me a bag of potato chips?");
+		FShiftCustomerSpec& C2 = ActiveNightCustomers[1];
+		C2.bAsksHelp = true;
+		C2.bMonster = true;
+		C2.Line = TEXT("Excuse me... where are the noodle cups?");
 	}
 
-	// Shuffle the 3 visual tells and assign each disguised entity its matching rulebook counter-product.
-	TArray<EDisguiseTell> Tells = { EDisguiseTell::HeadTilt, EDisguiseTell::RedGlare, EDisguiseTell::Floating };
+	// Progressive rules: Night 1 uses 1 rule (HeadTilt), Night 2 uses 2, Night 3 uses all 3.
+	TArray<EDisguiseTell> Tells;
+	Tells.Add(EDisguiseTell::HeadTilt);
+	if (ActiveRuleCount() >= 2) { Tells.Add(EDisguiseTell::RedGlare); }
+	if (ActiveRuleCount() >= 3) { Tells.Add(EDisguiseTell::Floating); }
 	for (int32 i = Tells.Num() - 1; i > 0; --i)
 	{
 		Tells.Swap(i, FMath::RandRange(0, i));
 	}
+	const TArray<FShiftProduct>& AllProducts = ShiftData::Products();
 	int32 TellCursor = 0;
 	for (FShiftCustomerSpec& C : ActiveNightCustomers)
 	{
 		if (C.bMonster)
 		{
 			C.Tell = Tells[TellCursor++ % Tells.Num()];
-			C.MonsterSku = ShiftData::CounterSkuForTell(C.Tell);
+			// Randomize the post-reveal lost item SKU so players can never pre-stock a fixed counter item!
+			if (!AllProducts.IsEmpty())
+			{
+				FName Picked = AllProducts[FMath::RandRange(0, AllProducts.Num() - 1)].Sku;
+				if (Picked == C.WantedSku && AllProducts.Num() > 1)
+				{
+					Picked = AllProducts[(FMath::RandRange(1, AllProducts.Num() - 1)) % AllProducts.Num()].Sku;
+				}
+				C.MonsterSku = Picked;
+			}
+			else
+			{
+				C.MonsterSku = ShiftData::CounterSkuForTell(C.Tell);
+			}
 		}
 	}
 
-	// Shuffle arrival order after the first customer so repeat runs cannot memorize who is a monster.
-	for (int32 i = ActiveNightCustomers.Num() - 1; i > 1; --i)
+	// Shuffle arrival order on Night 2+ so repeat runs cannot memorize who is a monster; keep Night 1's fast hook pacing.
+	if (NightIndex > 0)
 	{
-		ActiveNightCustomers.Swap(i, FMath::RandRange(1, i));
+		for (int32 i = ActiveNightCustomers.Num() - 1; i > 1; --i)
+		{
+			ActiveNightCustomers.Swap(i, FMath::RandRange(1, i));
+		}
 	}
 }
 
@@ -313,7 +500,7 @@ void AShiftStoreGameMode::PlayPositionalAnomalyPulse(const FVector& Location)
 		Pcm[i] = static_cast<int16>(FMath::Clamp(Sig * Env * 8500.f, -32000.f, 32000.f));
 	}
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
-	UGameplayStatics::PlaySoundAtLocation(this, Wave, Location, 0.55f, 1.f, 0.f);
+	PlayOneShotWave(Wave, 0.22f, 0.55f, &Location);
 }
 
 void AShiftStoreGameMode::PlaySynthesizedCue(float FreqHz, float DurationSec, float Volume, bool bNoise)
@@ -337,7 +524,7 @@ void AShiftStoreGameMode::PlaySynthesizedCue(float FreqHz, float DurationSec, fl
 		Pcm[i] = static_cast<int16>(FMath::Clamp(Signal * Env * Volume * 24000.f, -32000.f, 32000.f));
 	}
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
-	UGameplayStatics::PlaySound2D(this, Wave);
+	PlayOneShotWave(Wave, DurationSec, 1.f);
 }
 
 void AShiftStoreGameMode::ClearNightActors()
@@ -385,9 +572,16 @@ void AShiftStoreGameMode::StartNight(int32 InNightIndex)
 	CheckpointNight = NightIndex;
 	CheckpointWarded = TotalMonstersWarded;
 	CheckpointShifts = TotalShiftsTriggered;
+	CheckpointCluesMask = CollectedCluesMask;
+	bCheckpointBrassKey = bHasBrassKey;
+	bCheckpointPhoneAnswered = bOfficePhoneAnswered;
 	CheckpointIncome = Income;
 	CheckpointLosses = Losses;
 	bHasNightCheckpoint = true;
+	bOfficePhoneRinging = false;
+	OfficePhoneTriggerTimer = (!bAutomatedSession && NightIndex >= 1 && !bOfficePhoneAnswered) ? 10.f : 0.f;
+	OfficePhoneRingInterval = 0.f;
+	CloseArchiveReader();
 	NextCustomerIdx = 0;
 	GuidedTaskIndex = 0;
 	SalesSinceRestock = 0;
@@ -395,14 +589,23 @@ void AShiftStoreGameMode::StartNight(int32 InNightIndex)
 	CustomersServed = 0;
 	Sanity = ShiftData::MaxSanity;
 	CustomerSpawnCooldown = 1.5f;
-	EerieFlickerTimer = 12.f;
-	MicroShiftTimer = NightIndex == 0 ? 9.f : 14.f;
+	EerieFlickerTimer = (!bAutomatedSession && NightIndex == 0) ? 4.5f : 12.f;
+	MicroShiftTimer = (!bAutomatedSession && NightIndex == 0) ? 2.5f : 14.f;
 	MicroShiftRotation = 0;
 	HeartbeatPulseAlpha = 0.f;
 	HeartbeatTimer = 0.f;
+	OtherworldStaySeconds = 0.f;
+	OtherworldSanityDebt = 0.f;
 	BuildNightCustomerRoster();
 
-	if (Director) { Director->SetShifted(false); }
+	if (Director)
+	{
+		Director->SetShifted(false);
+		Director->ConfigureCrimeSceneForNight(NightIndex);
+		Director->SetOfficePhoneRinging(false);
+	}
+	RefreshStoryClues();
+	ResetResidentsForNight(NightIndex);
 
 	if (AShiftPlayerCharacter* P = Cast<AShiftPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
 	{
@@ -425,11 +628,24 @@ void AShiftStoreGameMode::StartNight(int32 InNightIndex)
 	}
 
 	const FShiftNightSpec& Spec = CurrentNightSpec();
-	for (int32 SpotIdx : Spec.OpeningTasks)
+	if (!bAutomatedSession && NightIndex == 0)
 	{
-		SpawnTaskFromSpot(SpotIdx);
+		// Single quick chore right in front of the player so the first customer & anomaly arrive within 15 seconds.
+		SpawnTaskFromSpot(5);
+	}
+	else
+	{
+		for (int32 SpotIdx : Spec.OpeningTasks)
+		{
+			SpawnTaskFromSpot(SpotIdx);
+		}
 	}
 	Phase = EShiftPhase::NightIntro;
+	bRuleNoteOpen = false;
+	RuleNoteAutoHideTimer = 0.f;
+	RuleNoteRaiseAlpha = 0.f;
+	bShowPhaseShiftPrompt = false;
+	PhaseShiftPromptTimer = 0.f;
 	BannerText.Empty();
 	BannerTimer = 0.f;
 }
@@ -441,6 +657,9 @@ void AShiftStoreGameMode::RestartCurrentNight()
 		NightIndex = CheckpointNight;
 		TotalMonstersWarded = CheckpointWarded;
 		TotalShiftsTriggered = CheckpointShifts;
+		CollectedCluesMask = CheckpointCluesMask;
+		bHasBrassKey = bCheckpointBrassKey;
+		bOfficePhoneAnswered = bCheckpointPhoneAnswered;
 		Income = CheckpointIncome;
 		Losses = CheckpointLosses;
 	}
@@ -461,13 +680,30 @@ void AShiftStoreGameMode::OnAdvanceScreenKey()
 		Losses = 0.f;
 		TotalMonstersWarded = 0;
 		TotalShiftsTriggered = 0;
+		CollectedCluesMask = 0;
+		bHasBrassKey = false;
+		bOfficePhoneAnswered = false;
+		bOfficePhoneRinging = false;
 		bEndingStatsComplete = true;
+		for (const TWeakObjectPtr<AShiftResidentActor>& Ptr : Residents)
+		{
+			if (AShiftResidentActor* R = Ptr.Get()) { R->ResetFirstJumpscareFlag(); }
+		}
 		StartNight(0);
 	}
 	else if (Phase == EShiftPhase::NightIntro)
 	{
 		Phase = EShiftPhase::Working;
-		if (NightIndex == 0) { RequestDialogue(EShiftDialogueEvent::WorkStart); }
+		if (!bAutomatedSession)
+		{
+			bRuleNoteOpen = true;
+			RuleNoteAutoHideTimer = 3.6f;
+			PlayExternalOrSynthesizedCue(TEXT("cloth_rustle.wav"), 320.f, 0.12f, 0.34f);
+		}
+		if (NightIndex == 0)
+		{
+			RequestDialogue(EShiftDialogueEvent::WorkStart);
+		}
 		PlaySynthesizedCue(520.f, 0.18f, 0.25f);
 	}
 	else if (Phase == EShiftPhase::Dawn)
@@ -492,7 +728,15 @@ void AShiftStoreGameMode::OnAdvanceScreenKey()
 		Losses = 0.f;
 		TotalMonstersWarded = 0;
 		TotalShiftsTriggered = 0;
+		CollectedCluesMask = 0;
+		bHasBrassKey = false;
+		bOfficePhoneAnswered = false;
+		bOfficePhoneRinging = false;
 		bEndingStatsComplete = true;
+		for (const TWeakObjectPtr<AShiftResidentActor>& Ptr : Residents)
+		{
+			if (AShiftResidentActor* R = Ptr.Get()) { R->ResetFirstJumpscareFlag(); }
+		}
 		SaveProgress();
 		StartNight(0);
 	}
@@ -517,10 +761,22 @@ void AShiftStoreGameMode::ReturnToTitle()
 	}
 	ClearNightActors();
 	for (TActorIterator<AShiftItem> It(GetWorld()); It; ++It) { It->Destroy(); }
-	if (Director) { Director->SetShifted(false); }
+	if (Director)
+	{
+		Director->SetShifted(false);
+		Director->ConfigureCrimeSceneForNight(NightIndex);
+		Director->SetOfficePhoneRinging(false);
+	}
+	RefreshStoryClues();
+	ResetResidentsForNight(NightIndex);
 	BannerText.Empty();
 	BannerTimer = 0.f;
 	GameOverReason.Empty();
+	CloseArchiveReader();
+	bRuleNoteOpen = false;
+	RuleNoteAutoHideTimer = 0.f;
+	RuleNoteRaiseAlpha = 0.f;
+	bOfficePhoneRinging = false;
 	bHasNightCheckpoint = false;
 	// Returning to the title must not overwrite the last dawn checkpoint.
 	bHasSavedProgress = LoadProgress();
@@ -728,6 +984,35 @@ void AShiftStoreGameMode::ActivateBreakerBox()
 	SetStatusBanner(TEXT("Emergency Breaker pulled! Normal lights & layout restored for 10s — The noise drew the entity toward the corridor!"), 4.5f);
 }
 
+bool AShiftStoreGameMode::TryPlayerPhaseShift()
+{
+	if (!Director || (Phase != EShiftPhase::Working && Phase != EShiftPhase::Cleanup)) { return false; }
+	if (!Director->TogglePlayerPhaseShift()) { return false; }
+	bHasUsedPhaseShift = true;
+	bShowPhaseShiftPrompt = false;
+	PhaseShiftPromptTimer = 0.f;
+	if (Director->IsPhaseBurstActive())
+	{
+		PlayExternalOrSynthesizedCue(TEXT("light_flicker.wav"), 240.f, 0.25f, 0.36f, true);
+		HeartbeatPulseAlpha = FMath::Max(HeartbeatPulseAlpha, 0.65f);
+		if (AShiftCustomer* C = ActiveCustomer.Get(); C && C->IsMonsterActive() && C->State != ECustomerState::MonsterGrabbing)
+		{
+			C->Stun(1.2f);
+		}
+		SetStatusBanner(TEXT("YIN-YANG EYE PULSE! Entity stunned 1.2s — Slip past it!"), 2.5f);
+	}
+	else if (Director->IsPlayerPhaseShifted())
+	{
+		PlaySynthesizedCue(78.f, 0.28f, 0.36f, true);
+		HeartbeatPulseAlpha = FMath::Max(HeartbeatPulseAlpha, 0.52f);
+	}
+	else
+	{
+		PlaySynthesizedCue(520.f, 0.14f, 0.22f, false);
+	}
+	return true;
+}
+
 void AShiftStoreGameMode::OnTaskCompleted(AShiftTaskTarget* Task)
 {
 	if (!Task) { return; }
@@ -742,7 +1027,7 @@ void AShiftStoreGameMode::OnTaskCompleted(AShiftTaskTarget* Task)
 
 	// Sanity recovery: overdue tasks stop draining and partially recover; on-time tasks give a small boost
 	ModifySanity(bWasOverdue ? ShiftData::OverdueRecover : ShiftData::OnTimeRecover);
-	PlaySynthesizedCue(660.f, 0.14f, 0.22f);
+	PlayExternalOrSynthesizedCue(TEXT("cloth_rustle.wav"), 660.f, 0.14f, 0.30f);
 
 	if (Phase == EShiftPhase::Cleanup && ActiveTasks.Num() == 0)
 	{
@@ -782,7 +1067,8 @@ void AShiftStoreGameMode::TrySpawnNextCustomer()
 	{
 		Cust->Init(CSpec);
 		ActiveCustomer = Cust;
-		PlayExternalOrSynthesizedCue(TEXT("door_chime.wav"), 740.f, 0.22f, 0.25f); // Door chime
+		PlayExternalOrSynthesizedCue(TEXT("door_chime.wav"), 740.f, 0.22f, 0.35f); // Door chime
+		PlayExternalOrSynthesizedCue(TEXT("door_open.wav"), 200.f, 0.12f, 0.32f, false, &ShiftData::InsideDoor);
 		SetStatusBanner(TEXT("Door chime: A customer has entered the store. Prioritize customer service!"), 3.5f);
 	}
 }
@@ -839,9 +1125,84 @@ void AShiftStoreGameMode::OnCheckoutCompleted(AShiftCustomer* Customer)
 	SetStatusBanner(ShiftLoc::Format(TEXT("Sale complete (+$%.2f). The customer is leaving."), {FString::Printf(TEXT("%.2f"), SalePrice)}), 3.f);
 }
 
+void AShiftStoreGameMode::ToggleRuleNote()
+{
+	if (Phase != EShiftPhase::Working && Phase != EShiftPhase::Cleanup) { return; }
+	bRuleNoteOpen = !bRuleNoteOpen;
+	RuleNoteAutoHideTimer = 0.f;
+	if (!bAutomatedSession)
+	{
+		PlayExternalOrSynthesizedCue(TEXT("cloth_rustle.wav"), 320.f, 0.10f, 0.30f);
+	}
+}
+
+FString AShiftStoreGameMode::GetOnboardingHint(const AShiftPlayerCharacter* Player) const
+{
+	if (bAutomatedSession || NightIndex != 0 || Phase != EShiftPhase::Working || bRuleNoteOpen) { return FString(); }
+	if (bShowPhaseShiftPrompt && !bHasUsedPhaseShift)
+	{
+		return TEXT("The air just went ice cold... Press [Q] to glimpse the old scene left in this store (don't look too long).");
+	}
+	if (const AShiftCustomer* C = ActiveCustomer.Get())
+	{
+		if (C->IsMonsterActive())
+		{
+			return TEXT("Run! Follow the cyan beacon to grab the Cursed Relic [E], then offer it at the Main Shrine! Press [Q] to stun if cornered.");
+		}
+		if (C->State == ECustomerState::WaitingForHelp)
+		{
+			return TEXT("Watch their posture closely. Press [Tab] to check the Shift Note — press [R] to refuse if abnormal.");
+		}
+		if (C->State == ECustomerState::WaitingAtCheckout)
+		{
+			return TEXT("Walk behind the counter and press [E] on the customer or scanner to check them out.");
+		}
+		return TEXT("A visitor entered. Watch them closely — press [Q] briefly if the store feels wrong.");
+	}
+	if (HasActiveAnomaly())
+	{
+		return TEXT("Something feels off in the store... Press [Q] to glimpse the old scene, or hold [E] to fix the anomaly.");
+	}
+	if (!ActiveTasks.IsEmpty())
+	{
+		return TEXT("Follow the yellow marker and HOLD [E] to finish your chore. Press [Tab] anytime to check the Shift Note.");
+	}
+	return FString();
+}
+
+void AShiftStoreGameMode::OnCustomerRefused(AShiftCustomer* Customer)
+{
+	if (Phase != EShiftPhase::Working || !Customer || ActiveCustomer.Get() != Customer) { return; }
+	if (Customer->IsMonsterActive() || Customer->State == ECustomerState::Leaving) { return; }
+	bRuleNoteOpen = false;
+	RuleNoteAutoHideTimer = 0.f;
+	if (Customer->Spec.bMonster)
+	{
+		++TotalMonstersWarded;
+		Income += 10.f;
+		ModifySanity(8.f);
+		Customer->EyeLight->SetIntensity(0.f);
+		Customer->Speech->SetTextRenderColor(FColor(180, 235, 210));
+		Customer->Speech->SetText(FText::FromString(ShiftLoc::Text(TEXT("...You saw right through me."))));
+		Customer->BeginLeaving();
+		PlayExternalOrSynthesizedCue(TEXT("ward_off.wav"), 760.f, 0.28f, 0.34f);
+		SetStatusBanner(TEXT("Disguise exposed! Refused service and drove it out (+$10.00 bonus, +Sanity)."), 4.2f);
+	}
+	else
+	{
+		ModifySanity(-15.f);
+		Customer->Speech->SetTextRenderColor(FColor(245, 190, 120));
+		Customer->Speech->SetText(FText::FromString(ShiftLoc::Text(TEXT("What is wrong with you?! I'm never coming back!"))));
+		Customer->BeginLeaving();
+		PlaySynthesizedCue(160.f, 0.25f, 0.30f, true);
+		SetStatusBanner(TEXT("Wrong call! That was a normal customer (-15 Sanity)."), 4.0f);
+	}
+}
+
 void AShiftStoreGameMode::OnMonsterRevealed(AShiftCustomer* Monster, bool bWitnessed)
 {
 	if (!Monster) { return; }
+	CloseArchiveReader();
 	++TotalShiftsTriggered;
 	if (Director) { Director->SetShifted(true); }
 
@@ -865,18 +1226,25 @@ void AShiftStoreGameMode::OnMonsterRevealed(AShiftCustomer* Monster, bool bWitne
 	if (bWitnessed)
 	{
 		RequestDialogue(EShiftDialogueEvent::WitnessReveal);
-		SetStatusBanner(ShiftLoc::Format(TEXT("THE STORE SHIFTED! Find [%s] (Red Glow) and deliver it to the Checkout Register!"), {FString(ItemName)}), 5.f);
+		SetStatusBanner(TEXT("ENTITY REVEALED! Follow the cyan beacon to grab the Cursed Relic, then offer it at the Shrine!"), 5.f);
 	}
 	else
 	{
-		SetStatusBanner(ShiftLoc::Format(TEXT("Lights died behind you... An unseen entity is stalking! Find [%s] -> Checkout Register!"), {FString(ItemName)}), 5.f);
+		SetStatusBanner(TEXT("Something awakened behind you! Follow the cyan beacon -> offer the Cursed Relic at the Shrine!"), 5.f);
 	}
 }
 
 void AShiftStoreGameMode::OnMonsterDemandDelivered(AShiftCustomer* Monster)
 {
 	if (!Monster) { return; }
-	if (Director) { Director->SetShifted(false); }
+	if (Director)
+	{
+		Director->SetShifted(false);
+		Director->ConfigureCrimeSceneForNight(NightIndex);
+		Director->SetOfficePhoneRinging(false);
+	}
+	RefreshStoryClues();
+	ResetResidentsForNight(NightIndex);
 	if (AShiftItem* L = ActiveLostItem.Get()) { L->Destroy(); ActiveLostItem.Reset(); }
 
 	Monster->SatisfyAndLeave();
@@ -970,9 +1338,18 @@ void AShiftStoreGameMode::TriggerGameOver(const FString& Reason)
 {
 	GameOverReason = Reason;
 	Phase = EShiftPhase::GameOver;
+	CloseArchiveReader();
+	bOfficePhoneRinging = false;
 	ResetDialogue();
 	if (AShiftPlayerCharacter* P = Cast<AShiftPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0))) { P->ReleaseFromGrab(false); }
-	if (Director) { Director->SetShifted(false); }
+	if (Director)
+	{
+		Director->SetShifted(false);
+		Director->ConfigureCrimeSceneForNight(NightIndex);
+		Director->SetOfficePhoneRinging(false);
+	}
+	RefreshStoryClues();
+	ResetResidentsForNight(NightIndex);
 	PlaySynthesizedCue(95.f, 0.8f, 0.45f, true);
 }
 
@@ -994,6 +1371,9 @@ bool AShiftStoreGameMode::SaveProgress()
 		SG->TotalShiftsTriggered = TotalShiftsTriggered;
 		SG->NightStartWarded = Phase == EShiftPhase::Dawn && NightIndex == ShiftData::Nights().Num() - 1 ? CheckpointWarded : TotalMonstersWarded;
 		SG->NightStartShifts = Phase == EShiftPhase::Dawn && NightIndex == ShiftData::Nights().Num() - 1 ? CheckpointShifts : TotalShiftsTriggered;
+		SG->CollectedCluesMask = CollectedCluesMask;
+		SG->bHasBrassKey = bHasBrassKey;
+		SG->bOfficePhoneAnswered = bOfficePhoneAnswered;
 		return UGameplayStatics::SaveGameToSlot(SG, ProgressSlotName(), 0);
 	}
 	return false;
@@ -1006,6 +1386,10 @@ bool AShiftStoreGameMode::LoadProgress()
 	Losses = 0.f;
 	TotalMonstersWarded = 0;
 	TotalShiftsTriggered = 0;
+	CollectedCluesMask = 0;
+	bHasBrassKey = false;
+	bOfficePhoneAnswered = false;
+	bOfficePhoneRinging = false;
 	bEndingStatsComplete = true;
 	if (UGameplayStatics::DoesSaveGameExist(ProgressSlotName(), 0))
 	{
@@ -1016,6 +1400,9 @@ bool AShiftStoreGameMode::LoadProgress()
 			Losses = SG->CumulativeLosses;
 			TotalMonstersWarded = SG->StatsVersion > 0 ? SG->NightStartWarded : 0;
 			TotalShiftsTriggered = SG->StatsVersion > 0 ? SG->NightStartShifts : 0;
+			CollectedCluesMask = SG->CollectedCluesMask;
+			bHasBrassKey = SG->bHasBrassKey;
+			bOfficePhoneAnswered = SG->bOfficePhoneAnswered;
 			bEndingStatsComplete = SG->StatsVersion > 0 ? SG->bEndingStatsComplete : NightIndex == 0;
 			return true;
 		}
@@ -1026,6 +1413,7 @@ bool AShiftStoreGameMode::LoadProgress()
 void AShiftStoreGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickOneShotAudio(DeltaSeconds);
 	TickDialogue(DeltaSeconds);
 	if (FParse::Param(FCommandLine::Get(), TEXT("ShiftLocalizationTest")))
 	{
@@ -1040,14 +1428,19 @@ void AShiftStoreGameMode::Tick(float DeltaSeconds)
 
 	if (BannerTimer > 0.f) { BannerTimer = FMath::Max(0.f, BannerTimer - DeltaSeconds); }
 
-	// Keep procedural refrigeration hum buffer fed
+	// Cross-fade Normal fridge hum <-> Otherworld ancestral hall wind & distant cold bronze bell
+	const float ShiftAlpha = Director ? Director->Alpha() : 0.f;
+	if (FridgeHumComp) { FridgeHumComp->SetVolumeMultiplier(FMath::Lerp(0.45f, 0.03f, ShiftAlpha)); }
+	if (OtherworldAmbienceComp) { OtherworldAmbienceComp->SetVolumeMultiplier(FMath::Lerp(0.001f, 0.52f, ShiftAlpha)); }
+
+	// Keep procedural ambience buffers fed
 	AudioFeedTimer += DeltaSeconds;
-	if (AudioFeedTimer >= 1.0f && FridgeHumComp && FridgeHumComp->IsPlaying())
+	if (AudioFeedTimer >= 1.0f)
 	{
 		AudioFeedTimer = 0.f;
-		if (USoundWaveProcedural* Wave = Cast<USoundWaveProcedural>(FridgeHumComp->Sound))
+		if (FridgeHumComp && FridgeHumComp->IsPlaying())
 		{
-			if (Wave->GetAvailableAudioByteCount() < 22050 * 2)
+			if (USoundWaveProcedural* Wave = Cast<USoundWaveProcedural>(FridgeHumComp->Sound); Wave && Wave->GetAvailableAudioByteCount() < 22050 * 2)
 			{
 				const int32 Samples = 22050;
 				TArray<int16> Pcm;
@@ -1061,9 +1454,103 @@ void AShiftStoreGameMode::Tick(float DeltaSeconds)
 				Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
 			}
 		}
+		if (OtherworldAmbienceComp && OtherworldAmbienceComp->IsPlaying())
+		{
+			if (USoundWaveProcedural* Wave = Cast<USoundWaveProcedural>(OtherworldAmbienceComp->Sound); Wave && Wave->GetAvailableAudioByteCount() < 22050 * 2)
+			{
+				const int32 Samples = 22050;
+				TArray<int16> Pcm;
+				Pcm.SetNumUninitialized(Samples);
+				float SmoothNoise = 0.f;
+				for (int32 i = 0; i < Samples; ++i)
+				{
+					const float T = static_cast<float>(i) / 22050.f;
+					SmoothNoise = SmoothNoise * 0.96f + FMath::FRandRange(-1.f, 1.f) * 0.04f;
+					const float Drone = 0.45f * FMath::Sin(2.f * PI * 41.f * T) + 0.25f * FMath::Sin(2.f * PI * 61.5f * T) + SmoothNoise * 1.4f;
+					Pcm[i] = static_cast<int16>(FMath::Clamp(Drone * 3600.f, -32000.f, 32000.f));
+				}
+				Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
+			}
+		}
+	}
+
+	// Occasional eerie distant bronze bell chime while inside the Chinese ancestral hall Otherworld
+	if (!bAutomatedSession && ShiftAlpha > 0.55f && (Phase == EShiftPhase::Working || Phase == EShiftPhase::Cleanup))
+	{
+		OtherworldChimeTimer -= DeltaSeconds;
+		if (OtherworldChimeTimer <= 0.f)
+		{
+			OtherworldChimeTimer = FMath::FRandRange(4.8f, 8.2f);
+			USoundWaveProcedural* Bell = NewObject<USoundWaveProcedural>(this);
+			Bell->SetSampleRate(22050);
+			Bell->NumChannels = 1;
+			Bell->Duration = 0.85f;
+			const int32 BellSamples = FMath::RoundToInt(22050.f * 0.85f);
+			TArray<int16> BellPcm;
+			BellPcm.SetNumUninitialized(BellSamples);
+			for (int32 i = 0; i < BellSamples; ++i)
+			{
+				const float T = static_cast<float>(i) / 22050.f;
+				const float Env = FMath::Exp(-T * 4.2f);
+				const float Sig = 0.50f * FMath::Sin(2.f * PI * 880.f * T)
+					+ 0.30f * FMath::Sin(2.f * PI * 1318.f * T)
+					+ 0.20f * FMath::Sin(2.f * PI * 2110.f * T);
+				BellPcm[i] = static_cast<int16>(FMath::Clamp(Sig * Env * 6800.f, -32000.f, 32000.f));
+			}
+			Bell->QueueAudio(reinterpret_cast<const uint8*>(BellPcm.GetData()), BellPcm.Num() * sizeof(int16));
+			PlayOneShotWave(Bell, 0.85f, 0.32f);
+		}
+	}
+	else
+	{
+		OtherworldChimeTimer = FMath::Min(OtherworldChimeTimer, 1.8f);
 	}
 
 	if (Phase != EShiftPhase::Working && Phase != EShiftPhase::Cleanup) { return; }
+
+	RefreshStoryClues();
+
+	// Night 2+ late-night ringing back-office phone event
+	if (!bAutomatedSession && NightIndex >= 1 && !bOfficePhoneAnswered)
+	{
+		if (!bOfficePhoneRinging)
+		{
+			if (OfficePhoneTriggerTimer > 0.f)
+			{
+				OfficePhoneTriggerTimer = FMath::Max(0.f, OfficePhoneTriggerTimer - DeltaSeconds);
+				if (OfficePhoneTriggerTimer <= 0.f)
+				{
+					bOfficePhoneRinging = true;
+					OfficePhoneRingInterval = 0.2f;
+					if (Director) { Director->SetOfficePhoneRinging(true); }
+					SetStatusBanner(TEXT("The office phone is ringing in the backroom..."), 5.5f);
+				}
+			}
+		}
+		else
+		{
+			OfficePhoneRingInterval -= DeltaSeconds;
+			if (OfficePhoneRingInterval <= 0.f)
+			{
+				OfficePhoneRingInterval = 3.2f;
+				const FVector PhoneLoc = Director ? Director->GetOfficePhoneLocation() : FVector(1135.f, 1490.f, 84.f);
+				PlayExternalOrSynthesizedCue(TEXT("phone_ring.wav"), 920.f, 0.42f, 0.46f, false, &PhoneLoc);
+			}
+		}
+	}
+
+	if (RuleNoteAutoHideTimer > 0.f)
+	{
+		RuleNoteAutoHideTimer = FMath::Max(0.f, RuleNoteAutoHideTimer - DeltaSeconds);
+		if (RuleNoteAutoHideTimer <= 0.f) { bRuleNoteOpen = false; }
+	}
+	const float TargetNoteAlpha = bRuleNoteOpen ? 1.f : 0.f;
+	RuleNoteRaiseAlpha = FMath::FInterpConstantTo(RuleNoteRaiseAlpha, TargetNoteAlpha, DeltaSeconds, 5.5f);
+	if (PhaseShiftPromptTimer > 0.f)
+	{
+		PhaseShiftPromptTimer = FMath::Max(0.f, PhaseShiftPromptTimer - DeltaSeconds);
+		if (PhaseShiftPromptTimer <= 0.f) { bShowPhaseShiftPrompt = false; }
+	}
 
 	// 1. Overdue task sanity drain (stacks across overdue tasks)
 	int32 OverdueCount = 0;
@@ -1079,8 +1566,43 @@ void AShiftStoreGameMode::Tick(float DeltaSeconds)
 		ModifySanity(-ShiftData::OverdueDrainPerSec * OverdueCount * DeltaSeconds);
 	}
 
-	// 2. Monster line-of-sight, grab sanity drain, and proximity heartbeat pulse
+	// 2. Monster line-of-sight, grab sanity drain, progressive [Q] Otherworld drain & recovery, and proximity heartbeat pulse
 	HeartbeatPulseAlpha = FMath::Max(0.f, HeartbeatPulseAlpha - DeltaSeconds * 2.2f);
+	if (Director && Director->IsPlayerPhaseShifted())
+	{
+		OtherworldStaySeconds += DeltaSeconds;
+		// First 8s: free grace period to inspect the ancestral hall; 8..22s: gentle -0.9/s; >22s: escalating -2.6/s
+		float DrainRate = 0.f;
+		if (OtherworldStaySeconds > 22.f) { DrainRate = 2.6f; }
+		else if (OtherworldStaySeconds > 8.f) { DrainRate = 0.9f; }
+
+		if (DrainRate > 0.f)
+		{
+			const float Drain = DrainRate * DeltaSeconds;
+			OtherworldSanityDebt = FMath::Min(ShiftData::MaxSanity, OtherworldSanityDebt + Drain);
+			ModifySanity(-Drain);
+		}
+		HeartbeatTimer -= DeltaSeconds;
+		if (HeartbeatTimer <= 0.f)
+		{
+			HeartbeatTimer = OtherworldStaySeconds > 22.f ? 1.35f : 2.15f;
+			HeartbeatPulseAlpha = FMath::Max(HeartbeatPulseAlpha, OtherworldStaySeconds > 8.f ? 0.36f : 0.16f);
+			if (!bAutomatedSession && OtherworldStaySeconds > 6.f) { PlayHeartbeatCue(OtherworldStaySeconds > 22.f ? 0.65f : 0.35f, true); }
+		}
+	}
+	else
+	{
+		OtherworldStaySeconds = FMath::Max(0.f, OtherworldStaySeconds - DeltaSeconds * 2.5f);
+		// Slowly recover only the temporary sanity spent peeking into the Otherworld when safely back in Normal store
+		const bool bSafeInNormal = (!Director || !Director->IsShifted()) && OverdueCount == 0
+			&& (!ActiveCustomer.IsValid() || !ActiveCustomer->IsMonsterActive());
+		if (bSafeInNormal && OtherworldSanityDebt > 0.01f && Sanity < ShiftData::MaxSanity)
+		{
+			const float Recover = FMath::Min(OtherworldSanityDebt, 2.0f * DeltaSeconds);
+			OtherworldSanityDebt = FMath::Max(0.f, OtherworldSanityDebt - Recover);
+			ModifySanity(Recover);
+		}
+	}
 	if (AShiftCustomer* C = ActiveCustomer.Get())
 	{
 		if (C->State == ECustomerState::MonsterGrabbing)
@@ -1102,9 +1624,9 @@ void AShiftStoreGameMode::Tick(float DeltaSeconds)
 				HeartbeatTimer -= DeltaSeconds;
 				if (HeartbeatTimer <= 0.f)
 				{
-					HeartbeatTimer = FMath::Lerp(0.92f, 0.36f, Tension);
+					HeartbeatTimer = Tension > 0.65f ? 1.15f : 1.75f;
 					HeartbeatPulseAlpha = FMath::Max(HeartbeatPulseAlpha, FMath::Lerp(0.25f, 0.85f, Tension));
-					if (!bAutomatedSession) { PlayHeartbeatCue(Tension); }
+					if (!bAutomatedSession) { PlayHeartbeatCue(Tension, false); }
 				}
 			}
 		}
@@ -1118,7 +1640,13 @@ void AShiftStoreGameMode::Tick(float DeltaSeconds)
 		{
 			EerieFlickerTimer = FMath::FRandRange(16.f, 26.f);
 			Director->Flicker(0.65f);
-			PlaySynthesizedCue(90.f, 0.25f, 0.18f, true);
+			PlayExternalOrSynthesizedCue(TEXT("light_flicker.wav"), 90.f, 0.25f, 0.26f, true);
+			if (!bAutomatedSession && !bHasUsedPhaseShift)
+			{
+				bShowPhaseShiftPrompt = true;
+				PhaseShiftPromptTimer = 10.f;
+				SetStatusBanner(TEXT("The air just went ice cold... Your Yin-Yang Eye burns. Press [Q] to open it!"), 5.5f);
+			}
 		}
 	}
 
@@ -1168,4 +1696,228 @@ void AShiftStoreGameMode::ShiftSkipNight()
 	ClearNightActors();
 	Phase = EShiftPhase::Dawn;
 	SaveProgress();
+}
+
+void AShiftStoreGameMode::SpawnStoryClues()
+{
+	UWorld* W = GetWorld();
+	if (!W) { return; }
+	for (TWeakObjectPtr<AShiftClueActor>& Old : StoryClues)
+	{
+		if (AShiftClueActor* Ptr = Old.Get()) { Ptr->Destroy(); }
+	}
+	StoryClues.Empty();
+
+	struct FClueSpec
+	{
+		int32 Id;
+		int32 MinNight;
+		FVector Pos;
+		float Yaw;
+		bool bOtherworld;
+		bool bNormal;
+		bool bKey;
+		bool bNeedKey;
+		bool bNeedPhone;
+		const TCHAR* Title;
+		const TCHAR* Body;
+	};
+	const FClueSpec Specs[] = {
+		{ 0, 0, FVector(1045.f, 1485.f, 81.f), 14.f, false, true, false, false, false,
+			TEXT("FILE 01 / LIN MO'S HANDOVER NOTE"),
+			TEXT("Do not believe the manager. This store was built directly over the burned Shen ancestral hall. If the lights flicker, press [Q] and check the back warehouse — the shelves are hiding what is still buried here.") },
+		{ 1, 0, FVector(340.f, 1455.f, 12.f), -22.f, true, false, false, false, false,
+			TEXT("FILE 02 / YELLOWED NEWSPAPER CLIPPING (18 YEARS AGO)"),
+			TEXT("Three members of the Shen family died in the midnight fire. Police sealed the hall, yet demolition crews refused to touch the heavy black coffin beneath the floorboards. A convenience store was erected directly over the site.") },
+		{ 2, 1, FVector(1548.f, 1350.f, 88.f), 90.f, false, true, false, false, false,
+			TEXT("FILE 03 / CRACKED BADGE 'CLERK #04'"),
+			TEXT("Found beside the restroom sink with dried crimson smears: 'There are three incense sticks on the counter shrine. One burns out each night. When the last ember dies, the empty coffin chooses a replacement.'") },
+		{ 3, 1, FVector(1090.f, 1485.f, 81.f), -12.f, false, true, false, false, true,
+			TEXT("FILE 04 / MANAGER'S HIDDEN LEDGER"),
+			TEXT("Four night clerks vanished in two years — every six months like clockwork. Tucked behind the ledger is a faded land deed from 18 years ago: the manager bought the burned Shen plot for pennies right after the fire, and hires high-pay clerks to keep the ancestral incense lit in his place.") },
+		{ 4, 2, FVector(800.f, 450.f, 56.f), 8.f, true, false, false, false, false,
+			TEXT("FILE 05 / TORN SHEN FAMILY REGISTER"),
+			TEXT("Pulled from inside the overturned coffin. The last three names are written in fresh ink: Clerk #02, Clerk #03, Lin Mo (#04). Beneath Lin Mo's name is a blank line stamped: 'TONIGHT'S CLERK'.") },
+		{ -1, 2, FVector(1122.f, 1525.f, 81.f), 32.f, false, true, true, false, false,
+			TEXT("TARNISHED BRASS KEY"),
+			TEXT("Engraved with the character 'SHEN'. Fits the locked iron casket hidden beneath the rear ancestral altar in the Otherworld [Q].") },
+		{ 5, 2, FVector(800.f, 932.f, 48.f), 0.f, true, false, false, true, false,
+			TEXT("FILE 06 / THE SOUL-BINDING DEED"),
+			TEXT("Sealed inside the iron casket: 'The arsonist bolted the doors from outside and raised a shop over our ashes. Do not guard his incense. Name the dead, survive until dawn, and the deed turns to ash so the Shen family may rest.'") }
+	};
+
+	for (const FClueSpec& S : Specs)
+	{
+		if (AShiftClueActor* Clue = W->SpawnActor<AShiftClueActor>(S.Pos, FRotator(0.f, S.Yaw, 0.f)))
+		{
+			Clue->Configure(S.Id, S.MinNight, S.bOtherworld, S.bNormal, S.bKey, S.bNeedKey, S.bNeedPhone, S.Title, S.Body);
+			StoryClues.Add(Clue);
+		}
+	}
+	RefreshStoryClues();
+}
+
+void AShiftStoreGameMode::RefreshStoryClues()
+{
+	const bool bShifted = Director && Director->IsEffectiveShifted();
+	for (TWeakObjectPtr<AShiftClueActor>& Ptr : StoryClues)
+	{
+		if (AShiftClueActor* Clue = Ptr.Get())
+		{
+			Clue->RefreshVisualState(NightIndex, bShifted, CollectedCluesMask, bHasBrassKey, bOfficePhoneAnswered);
+		}
+	}
+}
+
+int32 AShiftStoreGameMode::GetCollectedClueCount() const
+{
+	int32 Count = 0;
+	for (int32 i = 0; i < TotalStoryClues; ++i)
+	{
+		if ((CollectedCluesMask & (1 << i)) != 0) { ++Count; }
+	}
+	return Count;
+}
+
+bool AShiftStoreGameMode::InteractWithClue(AShiftClueActor* Clue)
+{
+	if (!Clue) { return false; }
+	const bool bShifted = Director && Director->IsEffectiveShifted();
+	if (!Clue->IsCurrentlyVisible(NightIndex, bShifted, CollectedCluesMask, bHasBrassKey, bOfficePhoneAnswered))
+	{
+		return false;
+	}
+	if (Clue->bRequiresBrassKey && !bHasBrassKey)
+	{
+		PlaySynthesizedCue(170.f, 0.16f, 0.28f, true);
+		SetStatusBanner(TEXT("The iron casket is locked — find the brass key in the Manager's Office (Normal world)."), 4.2f);
+		return false;
+	}
+	if (Clue->bIsBrassKey)
+	{
+		bHasBrassKey = true;
+		PlayExternalOrSynthesizedCue(TEXT("item_pickup.wav"), 840.f, 0.18f, 0.34f);
+		SetStatusBanner(TEXT("Picked up Tarnished Brass Key! Use [Q] and unlock the casket at the rear altar."), 4.8f);
+	}
+	else if (Clue->ClueId >= 0 && Clue->ClueId < TotalStoryClues)
+	{
+		CollectedCluesMask |= (1 << Clue->ClueId);
+		PlayExternalOrSynthesizedCue(TEXT("cloth_rustle.wav"), 440.f, 0.16f, 0.34f);
+		if (!bAutomatedSession)
+		{
+			bRuleNoteOpen = false;
+			RuleNoteAutoHideTimer = 0.f;
+			bArchiveReaderOpen = true;
+			ActiveArchiveTitleKey = Clue->TitleKey;
+			ActiveArchiveBodyKey = Clue->BodyKey;
+		}
+		SetStatusBanner(ShiftLoc::Format(TEXT("Archive collected (%d / %d): %s"), { LexToString(GetCollectedClueCount()), LexToString(TotalStoryClues), ShiftLoc::Text(Clue->TitleKey) }), 4.5f);
+	}
+	RefreshStoryClues();
+	return true;
+}
+
+bool AShiftStoreGameMode::AnswerOfficePhone()
+{
+	if (!bOfficePhoneRinging || bOfficePhoneAnswered) { return false; }
+	bOfficePhoneRinging = false;
+	bOfficePhoneAnswered = true;
+	if (Director) { Director->SetOfficePhoneRinging(false); }
+	PlaySynthesizedCue(118.f, 0.65f, 0.32f, true);
+	SubtitleText = ShiftLoc::Text(TEXT("...Get out... don't let the third incense burn out... check the desk drawer..."));
+	SubtitleTime = 6.5f;
+	SubtitlePriority = 2;
+	SetStatusBanner(TEXT("The line went dead... Something slid out onto the Manager's desk!"), 4.8f);
+	for (const TWeakObjectPtr<AShiftResidentActor>& Ptr : Residents)
+	{
+		if (AShiftResidentActor* R = Ptr.Get(); R && R->GetKind() == EShiftResidentKind::LinMoEcho)
+		{
+			R->TriggerOfficeLinMoAppearance();
+		}
+	}
+	RefreshStoryClues();
+	return true;
+}
+
+void AShiftStoreGameMode::SpawnResidents()
+{
+	UWorld* W = GetWorld();
+	if (!W) { return; }
+	for (TWeakObjectPtr<AShiftResidentActor>& Old : Residents)
+	{
+		if (AShiftResidentActor* Ptr = Old.Get()) { Ptr->Destroy(); }
+	}
+	Residents.Empty();
+
+	const EShiftResidentKind Kinds[] = {
+		EShiftResidentKind::Steward,
+		EShiftResidentKind::WellLady,
+		EShiftResidentKind::LinMoEcho,
+		EShiftResidentKind::WindowPeeker
+	};
+	for (EShiftResidentKind K : Kinds)
+	{
+		if (AShiftResidentActor* R = W->SpawnActor<AShiftResidentActor>(FVector(800.f, 800.f, -500.f), FRotator::ZeroRotator))
+		{
+			R->Configure(K);
+			Residents.Add(R);
+		}
+	}
+}
+
+void AShiftStoreGameMode::ResetResidentsForNight(int32 InNightIndex)
+{
+	for (const TWeakObjectPtr<AShiftResidentActor>& Ptr : Residents)
+	{
+		if (AShiftResidentActor* R = Ptr.Get())
+		{
+			R->ResetForNight(InNightIndex);
+		}
+	}
+}
+
+void AShiftStoreGameMode::CloseArchiveReader()
+{
+	bArchiveReaderOpen = false;
+}
+
+FString AShiftStoreGameMode::GetInvestigationLead() const
+{
+	if (bOfficePhoneRinging)
+	{
+		return ShiftLoc::Text(TEXT("LEAD: Answer the ringing telephone in the Manager's Office"));
+	}
+	if ((CollectedCluesMask & (1 << 0)) == 0)
+	{
+		return ShiftLoc::Text(TEXT("LEAD: Inspect the Manager's Office desk in the backroom"));
+	}
+	if ((CollectedCluesMask & (1 << 1)) == 0)
+	{
+		return ShiftLoc::Text(TEXT("LEAD: Press [Q] and search the back Warehouse in the Otherworld"));
+	}
+	if (NightIndex >= 1 && (CollectedCluesMask & (1 << 2)) == 0)
+	{
+		return ShiftLoc::Text(TEXT("LEAD: Inspect the Staff Restroom sink in the backroom"));
+	}
+	if (NightIndex >= 1 && bOfficePhoneAnswered && (CollectedCluesMask & (1 << 3)) == 0)
+	{
+		return ShiftLoc::Text(TEXT("LEAD: Read the hidden ledger on the Manager's Office desk"));
+	}
+	if (NightIndex >= 2 && (CollectedCluesMask & (1 << 4)) == 0)
+	{
+		return ShiftLoc::Text(TEXT("LEAD: Press [Q] and inspect the overturned center coffin"));
+	}
+	if (NightIndex >= 2 && !bHasBrassKey)
+	{
+		return ShiftLoc::Text(TEXT("LEAD: Find the tarnished brass key on the Manager's Office desk"));
+	}
+	if (NightIndex >= 2 && bHasBrassKey && (CollectedCluesMask & (1 << 5)) == 0)
+	{
+		return ShiftLoc::Text(TEXT("LEAD: Press [Q] and unlock the casket beneath the rear altar"));
+	}
+	if (GetCollectedClueCount() >= TotalStoryClues)
+	{
+		return ShiftLoc::Text(TEXT("TRUTH UNCOVERED (6/6): Survive until dawn to break the deed!"));
+	}
+	return FString();
 }

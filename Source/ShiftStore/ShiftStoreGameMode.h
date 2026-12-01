@@ -9,7 +9,10 @@ class AShiftDirector;
 class AShiftTaskTarget;
 class AShiftCustomer;
 class AShiftItem;
+class AShiftClueActor;
+class AShiftResidentActor;
 class UAudioComponent;
+class USoundWaveProcedural;
 class AShiftPlayerCharacter;
 
 UCLASS()
@@ -41,22 +44,48 @@ public:
 	void OnCustomerHelped(AShiftCustomer* Customer);
 	void OnCustomerAtCheckout(AShiftCustomer* Customer);
 	void OnCheckoutCompleted(AShiftCustomer* Customer);
+	void OnCustomerRefused(AShiftCustomer* Customer);
 	void OnMonsterRevealed(AShiftCustomer* Monster, bool bWitnessed);
 	void OnMonsterDemandDelivered(AShiftCustomer* Monster);
 	void OnMonsterWardedOff(AShiftCustomer* Customer);
 	void OnCustomerFinished(AShiftCustomer* Customer);
 	void ActivateBreakerBox();
+	bool TryPlayerPhaseShift();
 	void TriggerMicroShift();
 	bool HasActiveAnomaly() const;
 	bool HasBlockingChore() const;
 	bool IsAutomatedSession() const { return bAutomatedSession; }
+	int32 ActiveRuleCount() const { return FMath::Clamp(NightIndex + 1, 1, 3); }
+	void ToggleRuleNote();
+	FString GetOnboardingHint(const AShiftPlayerCharacter* Player) const;
+	bool bRuleNoteOpen = false;
+	float RuleNoteAutoHideTimer = 0.f;
+	float RuleNoteRaiseAlpha = 0.f;
+	bool bHasUsedPhaseShift = false;
+	bool bShowPhaseShiftPrompt = false;
+	float PhaseShiftPromptTimer = 0.f;
 	void PlayPositionalAnomalyPulse(const FVector& Location);
-	void PlayHeartbeatCue(float Tension);
+	void PlayFootstepCue(const FVector* OptionalWorldLocation = nullptr, float Volume = 0.35f);
+	void PlayHeartbeatCue(float Tension, bool bReverb = false);
+	void PlayJumpscareStinger();
 	bool PlayExternalOrSynthesizedCue(const FString& WavFileName, float FallbackFreqHz, float FallbackDurationSec, float Volume = 0.28f, bool bFallbackNoise = false, const FVector* OptionalWorldLocation = nullptr);
 	int32 TotalMonstersWarded = 0;
 	int32 TotalShiftsTriggered = 0;
 	bool bEndingStatsComplete = true;
-	bool IsTrueEnding() const { return bEndingStatsComplete && TotalShiftsTriggered == 0 && TotalMonstersWarded > 0; }
+	static constexpr int32 TotalStoryClues = 6;
+	int32 CollectedCluesMask = 0;
+	bool bHasBrassKey = false;
+	bool bOfficePhoneRinging = false;
+	bool bOfficePhoneAnswered = false;
+	bool bArchiveReaderOpen = false;
+	FString ActiveArchiveTitleKey;
+	FString ActiveArchiveBodyKey;
+	int32 GetCollectedClueCount() const;
+	bool InteractWithClue(AShiftClueActor* Clue);
+	bool AnswerOfficePhone();
+	void CloseArchiveReader();
+	FString GetInvestigationLead() const;
+	bool IsTrueEnding() const { return GetCollectedClueCount() >= TotalStoryClues || (bEndingStatsComplete && TotalShiftsTriggered == 0 && TotalMonstersWarded > 0); }
 	void BuildNightCustomerRoster();
 
 	void OnItemHitCustomer(AShiftItem* Item, AShiftCustomer* Customer);
@@ -78,6 +107,8 @@ public:
 	UPROPERTY() TWeakObjectPtr<AShiftTaskTarget> CartonSource;
 	UPROPERTY() TWeakObjectPtr<AShiftTaskTarget> BreakerBoxTarget;
 	TArray<TWeakObjectPtr<AShiftTaskTarget>> ActiveTasks;
+	TArray<TWeakObjectPtr<AShiftClueActor>> StoryClues;
+	TArray<TWeakObjectPtr<AShiftResidentActor>> Residents;
 	TWeakObjectPtr<AShiftCustomer> ActiveCustomer;
 	TWeakObjectPtr<AShiftItem> ActiveLostItem;
 
@@ -117,6 +148,10 @@ private:
 	void SpawnRestockAfterService();
 	void SpawnPostServiceTask();
 	void SpawnCleanupSpills(int32 Count);
+	void SpawnStoryClues();
+	void RefreshStoryClues();
+	void SpawnResidents();
+	void ResetResidentsForNight(int32 InNightIndex);
 	void ClearNightActors();
 	bool TryFinishCleanup();
 	void TrySpawnNextCustomer();
@@ -128,6 +163,9 @@ private:
 	int32 CheckpointNight = 0;
 	int32 CheckpointWarded = 0;
 	int32 CheckpointShifts = 0;
+	int32 CheckpointCluesMask = 0;
+	bool bCheckpointBrassKey = false;
+	bool bCheckpointPhoneAnswered = false;
 	float CheckpointIncome = 0.f;
 	float CheckpointLosses = 0.f;
 	bool bHasNightCheckpoint = false;
@@ -161,9 +199,26 @@ private:
 
 	void SetupProceduralAudio();
 	void PlaySynthesizedCue(float FreqHz, float DurationSec, float Volume = 0.25f, bool bNoise = false);
+	void PlayOneShotWave(USoundWaveProcedural* Wave, float DurationSec, float Volume, const FVector* OptionalWorldLocation = nullptr);
+	void TickOneShotAudio(float DeltaSeconds);
+
+	struct FOneShotAudioSlot
+	{
+		TWeakObjectPtr<UAudioComponent> Comp;
+		TWeakObjectPtr<USoundWaveProcedural> Wave;
+		float TimeLeft = 0.f;
+	};
+	TArray<FOneShotAudioSlot> ActiveOneShotAudio;
+	UPROPERTY() TArray<TObjectPtr<USoundWaveProcedural>> RetainerWaves;
 
 	UPROPERTY() TObjectPtr<UAudioComponent> FridgeHumComp;
+	UPROPERTY() TObjectPtr<UAudioComponent> OtherworldAmbienceComp;
 	UPROPERTY() TObjectPtr<UAudioComponent> CueAudioComp;
+	float OtherworldChimeTimer = 3.2f;
+	float OtherworldStaySeconds = 0.f;
+	float OtherworldSanityDebt = 0.f;
+	float OfficePhoneTriggerTimer = 0.f;
+	float OfficePhoneRingInterval = 0.f;
 	float CustomerSpawnCooldown = 2.0f;
 	float EerieFlickerTimer = 14.f;
 	float MicroShiftTimer = 28.f;

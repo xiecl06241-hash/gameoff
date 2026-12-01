@@ -2,6 +2,10 @@
 
 #include "CoreMinimal.h"
 
+class UFont;
+class UTextBlock;
+class UWidgetTree;
+
 // English source strings are stable catalogue keys; SKU names and save data stay language-independent.
 namespace ShiftLoc
 {
@@ -15,4 +19,7 @@ namespace ShiftLoc
 	FString Text(const FString& Source);
 	FString Format(const FString& Source, const TArray<FString>& Arguments);
 	bool Validate(FString& Error);
+	UFont* RuntimeFont(int32 Language = -1);
+	void ApplyFont(UTextBlock* Block, int32 Language = -1);
+	void ApplyFontToWidgetTree(UWidgetTree* Tree, int32 Language = -1);
 }

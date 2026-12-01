@@ -56,6 +56,7 @@ public:
 	void BeginLeaving();
 	void RevealMonster(APawn* Player);
 	void AttractToNoise(const FVector& NoiseLocation);
+	void SetOtherworldPreview(bool bShowTrueForm);
 	FVector GrabFocusLocation() const;
 	bool IsBlockedByPlayer() const { return bBlockedByPlayer; }
 	int32 CourtesyLineCount() const { return CourtesyCount; }
@@ -65,6 +66,8 @@ public:
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> AnomalyMaskLeftEye;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> AnomalyMaskRightEye;
+	UPROPERTY() TObjectPtr<class UMaterialInterface> CustomerHeadLegsMat;
+	UPROPERTY() TObjectPtr<class UMaterialInterface> CustomerTorsoMat;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> MonsterPose;
 	float ChaseElapsedSeconds = 0.f;
 	bool bAutomatedTest = false;
@@ -101,7 +104,11 @@ private:
 	int32 PatrolIdx = 0;
 	float RepathTimer = 0.f;
 	float TellTimer = 3.2f;
+	float FootstepTimer = 0.f;
 	float StareTriggerTime = 0.f;
+	float OtherworldPeekTime = 0.f;
+	bool bOtherworldPreviewActive = false;
+	bool bHeadTiltPoseActive = false;
 	float RevealThreshold = 13.5f;
 	TArray<FVector> StoreRoute;
 	FVector StoreRouteGoal = FVector::ZeroVector;

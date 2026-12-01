@@ -2,6 +2,8 @@
 #include "ShiftCustomer.h"
 #include "ShiftDirector.h"
 #include "ShiftItem.h"
+#include "ShiftClueActor.h"
+#include "ShiftResidentActor.h"
 #include "ShiftSaveGame.h"
 #include "ShiftTaskTarget.h"
 #include "ShiftPlayerCharacter.h"
@@ -541,6 +543,7 @@ void AShiftStoreGameMode::TickSelfTest(float DeltaSeconds)
 			bAudioSafe &= !PlayExternalOrSynthesizedCue(AudioName, 440.f, 0.05f, 0.1f);
 			bAudioSafe &= IFileManager::Get().Delete(*AudioPath);
 			if (!CheckSelfTest(TEXT("audio_fallback_safe_when_wav_missing"), bAudioSafe)) { return; }
+			if (!CheckSelfTest(TEXT("bundled_wav_cue_loads_and_plays"), PlayExternalOrSynthesizedCue(TEXT("door_chime.wav"), 740.f, 0.22f, 0.05f))) { return; }
 			const int32 ShiftsBeforeEndingTest = TotalShiftsTriggered;
 			TotalShiftsTriggered = 0;
 			const bool bTrueEnding = TotalMonstersWarded > 0 && IsTrueEnding();
@@ -548,9 +551,104 @@ void AShiftStoreGameMode::TickSelfTest(float DeltaSeconds)
 			const bool bSurvivorEnding = !IsTrueEnding();
 			TotalShiftsTriggered = ShiftsBeforeEndingTest;
 			if (!CheckSelfTest(TEXT("true_ending_condition_tracks_ward_offs"), bTrueEnding && bSurvivorEnding)) { return; }
+			const bool bPhaseEntered = TryPlayerPhaseShift() && Director->IsPlayerPhaseShifted() && Director->IsEffectiveShifted();
+			Director->ClearPlayerPhaseShift();
+			const bool bPhaseExited = !Director->IsPlayerPhaseShifted() && !Director->IsEffectiveShifted();
+			if (!CheckSelfTest(TEXT("player_phase_shift_toggle_and_clear"), bPhaseEntered && bPhaseExited)) { return; }
+			Director->ConfigureCrimeSceneForNight(0);
+			Director->ConfigureCrimeSceneForNight(1);
+			Director->ConfigureCrimeSceneForNight(2);
+			Director->ConfigureCrimeSceneForNight(NightIndex);
+			if (!CheckSelfTest(TEXT("otherworld_surfaces_restored_on_normal"), !Director->AreOtherworldSurfacesSwapped())) { return; }
+			if (AShiftCustomer* RefuseMonster = GetWorld()->SpawnActor<AShiftCustomer>(ShiftData::InsideDoor, FRotator::ZeroRotator))
+			{
+				const float IncomeBeforeRefuse = Income;
+				ActiveCustomer = RefuseMonster;
+				RefuseMonster->Init(CurrentNightSpec().Customers[2]);
+				OnCustomerRefused(RefuseMonster);
+				const bool bRefusedMonsterOk = RefuseMonster->State == ECustomerState::Leaving && FMath::IsNearlyEqual(Income, IncomeBeforeRefuse + 10.f);
+				ActiveCustomer.Reset();
+				RefuseMonster->Destroy();
+				if (!CheckSelfTest(TEXT("refuse_monster_wards_off"), bRefusedMonsterOk)) { return; }
+			}
+			if (AShiftCustomer* RefuseHuman = GetWorld()->SpawnActor<AShiftCustomer>(ShiftData::InsideDoor, FRotator::ZeroRotator))
+			{
+				const float SanityBeforeRefuse = Sanity;
+				ActiveCustomer = RefuseHuman;
+				RefuseHuman->Init(CurrentNightSpec().Customers[0]);
+				OnCustomerRefused(RefuseHuman);
+				const bool bRefusedHumanPenalty = RefuseHuman->State == ECustomerState::Leaving && Sanity < SanityBeforeRefuse - 10.f;
+				Sanity = SanityBeforeRefuse;
+				ActiveCustomer.Reset();
+				RefuseHuman->Destroy();
+				if (!CheckSelfTest(TEXT("refuse_human_penalizes_sanity"), bRefusedHumanPenalty)) { return; }
+			}
+			// Verify story clues, cross-world brass key puzzle, ringing office phone unlock, and residents
+			if (!CheckSelfTest(TEXT("story_clues_spawned"), StoryClues.Num() == 7)) { return; }
+			if (!CheckSelfTest(TEXT("residents_spawned"), Residents.Num() == 4)) { return; }
+			const int32 SavedNightForClueTest = NightIndex;
+			NightIndex = 2;
+			ResetResidentsForNight(2);
+			Director->SetShifted(true);
+			for (const TWeakObjectPtr<AShiftResidentActor>& RPtr : Residents)
+			{
+				if (AShiftResidentActor* R = RPtr.Get()) { static_cast<AActor*>(R)->Tick(0.05f); }
+			}
+			int32 OtherworldVisibleResidents = 0;
+			for (const TWeakObjectPtr<AShiftResidentActor>& RPtr : Residents)
+			{
+				if (const AShiftResidentActor* R = RPtr.Get(); R && R->IsResidentVisible()) { ++OtherworldVisibleResidents; }
+			}
+			Director->SetShifted(false);
+			if (!CheckSelfTest(TEXT("resident_otherworld_visibility"), OtherworldVisibleResidents >= 2)) { return; }
+
+			// Verify Steward's 1.15s unstruggleable jumpscare locks player and forcibly ejects Yin-Yang Eye back to Normal
+			if (AShiftPlayerCharacter* P = Cast<AShiftPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+			{
+				Director->TogglePlayerPhaseShift();
+				P->StartResidentJumpscare(P->GetActorLocation() + FVector(0.f, 72.f, 150.f), 1.15f);
+				const bool bLockedDuringFlash = P->IsInResidentJumpscare();
+				static_cast<AActor*>(P)->Tick(0.95f);
+				const bool bBlackoutAndEjected = P->ResidentBlackoutAlpha > 0.5f && !Director->IsPlayerPhaseShifted();
+				static_cast<AActor*>(P)->Tick(0.25f);
+				const bool bCleanAfterEnd = !P->IsInResidentJumpscare() && P->ResidentBlackoutAlpha < 0.01f;
+				P->ResetGrabCamera();
+				Director->ClearPlayerPhaseShift();
+				if (!CheckSelfTest(TEXT("resident_jumpscare_lock_and_eject"), bLockedDuringFlash && bBlackoutAndEjected && bCleanAfterEnd)) { return; }
+			}
+			CollectedCluesMask = 0;
+			bHasBrassKey = false;
+			bOfficePhoneAnswered = false;
+			bOfficePhoneRinging = true;
+			const bool bPhoneOk = AnswerOfficePhone() && bOfficePhoneAnswered && !bOfficePhoneRinging;
+			AShiftClueActor* LedgerClue = nullptr;
+			AShiftClueActor* KeyClue = nullptr;
+			AShiftClueActor* DeedClue = nullptr;
+			for (const TWeakObjectPtr<AShiftClueActor>& Ptr : StoryClues)
+			{
+				if (AShiftClueActor* C = Ptr.Get())
+				{
+					if (C->ClueId == 3) { LedgerClue = C; }
+					else if (C->bIsBrassKey) { KeyClue = C; }
+					else if (C->ClueId == 5) { DeedClue = C; }
+				}
+			}
+			const bool bLedgerOk = bPhoneOk && LedgerClue && InteractWithClue(LedgerClue);
+			if (!CheckSelfTest(TEXT("office_phone_unlocks_ledger"), bLedgerOk)) { return; }
+			// Test cross-world brass key lock -> unlock
+			Director->SetShifted(true);
+			const bool bLockedWithoutKey = DeedClue && !InteractWithClue(DeedClue);
+			Director->SetShifted(false);
+			const bool bTookKey = KeyClue && InteractWithClue(KeyClue) && bHasBrassKey;
+			Director->SetShifted(true);
+			const bool bUnlockedWithKey = DeedClue && InteractWithClue(DeedClue) && GetCollectedClueCount() == 2;
+			Director->SetShifted(false);
+			if (!CheckSelfTest(TEXT("clue_brass_key_cross_world"), bLockedWithoutKey && bTookKey && bUnlockedWithKey)) { return; }
+			NightIndex = SavedNightForClueTest;
+
 			if (!CheckSelfTest(TEXT("isolated_save_written"), SaveProgress())) { return; }
 			const UShiftSaveGame* Saved = Cast<UShiftSaveGame>(UGameplayStatics::LoadGameFromSlot(ProgressSlotName(), 0));
-			if (!CheckSelfTest(TEXT("isolated_save_roundtrip"), Saved && Saved->SavedNightIndex == NightIndex && Saved->CumulativeIncome == Income && Saved->CumulativeLosses == Losses && Saved->TotalMonstersWarded == TotalMonstersWarded && Saved->TotalShiftsTriggered == TotalShiftsTriggered)) { return; }
+			if (!CheckSelfTest(TEXT("isolated_save_roundtrip"), Saved && Saved->SavedNightIndex == NightIndex && Saved->CumulativeIncome == Income && Saved->CumulativeLosses == Losses && Saved->TotalMonstersWarded == TotalMonstersWarded && Saved->TotalShiftsTriggered == TotalShiftsTriggered && Saved->CollectedCluesMask == CollectedCluesMask && Saved->bHasBrassKey == bHasBrassKey)) { return; }
 			FinishSelfTest(true);
 		}
 		break;
