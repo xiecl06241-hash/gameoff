@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 
@@ -6,13 +6,14 @@
 namespace ShiftLoc
 {
 	constexpr int32 LanguageCount = 4;
-	void Initialize();
-	int32 CurrentLanguage();
-	FString LanguageCode(int32 Index);
-	FString NativeName(int32 Index);
-	FString SettingsFile();
-	bool SetLanguage(int32 Index, bool bPersist = true);
-	FString Text(const FString& Source);
-	FString Format(const FString& Source, const TArray<FString>& Arguments);
-	bool Validate(FString& Error);
+	SHIFTSTORE_API void Initialize();
+	SHIFTSTORE_API int32 CurrentLanguage();
+	SHIFTSTORE_API FString LanguageCode(int32 Index);
+	SHIFTSTORE_API FString NativeName(int32 Index);
+	SHIFTSTORE_API FString SettingsFile();
+	SHIFTSTORE_API bool SetLanguage(int32 Index, bool bPersist = true);
+	SHIFTSTORE_API FString Text(const FString& Source);
+	SHIFTSTORE_API FString Format(const FString& Source, const TArray<FString>& Arguments);
+	SHIFTSTORE_API bool Validate(FString& Error);
 }
+

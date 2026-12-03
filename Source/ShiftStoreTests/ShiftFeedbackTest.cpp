@@ -19,6 +19,8 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
 #include "UnrealClient.h"
+#include "ShiftStoreGameMode.h"
+
 
 AShiftFeedbackTest::AShiftFeedbackTest()
 {

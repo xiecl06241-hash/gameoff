@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "rotation": ["halloween_pumpkin", "halloween_witch"],
+  "monster": "halloween_ghoul",
+  "costumes": [
+    {
+      "id": "halloween_pumpkin",
+      "name": "Halloween / Pumpkin",
+      "mesh": "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple",
+      "anim": "/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C",
+      "material": "/Game/Seasonal/Halloween/MI_Manny_Pumpkin.MI_Manny_Pumpkin",
+      "tint": [0.62, 0.18, 0.03, 1.0],
+      "tintParameter": "Paint Tint",
+      "tags": ["event:halloween"]
+    },
+    {
+      "id": "halloween_witch",
+      "name": "Halloween / Witch",
+      "mesh": "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple",
+      "anim": "/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C",
+      "material": "/Game/Seasonal/Halloween/MI_Manny_Witch.MI_Manny_Witch",
+      "tint": [0.12, 0.05, 0.22, 1.0],
+      "tintParameter": "Paint Tint",
+      "tags": ["event:halloween"]
+    },
+    {
+      "id": "halloween_ghoul",
+      "name": "Halloween / Ghoul",
+      "mesh": "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple",
+      "anim": "/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C",
+      "tint": [0.75, 0.55, 0.30, 1.0],
+      "tintParameter": "Paint Tint"
+    }
+  ]
+}

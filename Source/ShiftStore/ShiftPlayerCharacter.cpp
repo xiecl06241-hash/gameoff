@@ -279,6 +279,14 @@ void AShiftPlayerCharacter::ConsumeHeldItem()
 	}
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+void AShiftPlayerCharacter::TestSetInteract(bool bPressed)
+{
+	bInteractPressed = bPressed;
+	bInteractHeld = bPressed;
+}
+#endif
+
 FName AShiftPlayerCharacter::ExtractSkuTag(const AActor* Actor) const
 {
 	if (!Actor) { return NAME_None; }

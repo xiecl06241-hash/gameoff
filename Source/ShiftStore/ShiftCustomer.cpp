@@ -21,6 +21,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimInstance.h"
 #include "UObject/ConstructorHelpers.h"
+#include "ShiftStore/Costumes/ShiftCostumeSubsystem.h"
 
 AShiftCustomer::AShiftCustomer()
 {
@@ -135,6 +136,7 @@ void AShiftCustomer::Init(const FShiftCustomerSpec& InSpec)
 		|| FParse::Param(FCommandLine::Get(), TEXT("ShiftPauseTest"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("ShiftSensitivityTest"));
 	RevealThreshold = bAutomatedTest ? 4.2f : FMath::FRandRange(13.0f, 17.0f);
+	
 	const FLinearColor Colors[] = {
 		{ 0.18f, 0.25f, 0.38f },
 		{ 0.16f, 0.32f, 0.24f },
@@ -142,14 +144,17 @@ void AShiftCustomer::Init(const FShiftCustomerSpec& InSpec)
 		{ 0.34f, 0.16f, 0.22f },
 		{ 0.28f, 0.30f, 0.32f }
 	};
-	const FLinearColor Tint = Colors[bAutomatedTest ? 0 : FMath::RandRange(0, 4)];
-	for (int32 Slot = 0; Slot < GetMesh()->GetNumMaterials(); ++Slot)
+	if (!bCostumeApplied)
 	{
-		if (UMaterialInstanceDynamic* Material = GetMesh()->CreateDynamicMaterialInstance(Slot))
+		const FLinearColor Tint = Colors[bAutomatedTest ? 0 : FMath::RandRange(0, 4)];
+		for (int32 Slot = 0; Slot < GetMesh()->GetNumMaterials(); ++Slot)
 		{
-			for (const FName Param : { FName(TEXT("Tint")), FName(TEXT("BaseColor")), FName(TEXT("Color")), FName(TEXT("BodyColor")), FName(TEXT("Paint Tint")) })
+			if (UMaterialInstanceDynamic* Material = GetMesh()->CreateDynamicMaterialInstance(Slot))
 			{
-				Material->SetVectorParameterValue(Param, Tint);
+				for (const FName Param : { FName(TEXT("Tint")), FName(TEXT("BaseColor")), FName(TEXT("Color")), FName(TEXT("BodyColor")), FName(TEXT("Paint Tint")) })
+				{
+					Material->SetVectorParameterValue(Param, Tint);
+				}
 			}
 		}
 	}
@@ -407,7 +412,7 @@ void AShiftCustomer::ApplyMonsterVisuals()
 			}
 		}
 	}
-	MonsterPose->SetSkeletalMesh(GetMesh()->GetSkeletalMeshAsset());
+	MonsterPose->SetSkinnedAssetAndUpdate(GetMesh()->GetSkeletalMeshAsset());
 	MonsterPose->CopyPoseFromSkeletalComponent(GetMesh());
 	for (int32 Slot = 0; Slot < GetMesh()->GetNumMaterials(); ++Slot)
 	{
@@ -726,5 +731,17 @@ void AShiftCustomer::Tick(float DeltaSeconds)
 			Destroy();
 		}
 		break;
+	}
+}
+
+void AShiftCustomer::ApplyCostume(FName CostumeId)
+{
+	if (bAutomatedTest || CostumeId.IsNone()) { return; }   // 自动化用固定外观，保持可复现
+	UShiftCostumeSubsystem* Costumes = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UShiftCostumeSubsystem>() : nullptr;
+	if (!Costumes) { return; }
+	if (const FShiftCostumeEntry* Entry = Costumes->Find(CostumeId))
+	{
+		bCostumeApplied = Costumes->ApplyTo(GetMesh(), *Entry);
 	}
 }

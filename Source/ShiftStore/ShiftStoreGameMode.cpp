@@ -3,13 +3,14 @@
 #include "ShiftPlayerCharacter.h"
 #include "ShiftPlayerController.h"
 #include "ShiftGuideActor.h"
-#include "ShiftFeedbackTest.h"
 #include "ShiftHUD.h"
 #include "ShiftDirector.h"
 #include "ShiftTaskTarget.h"
 #include "ShiftCustomer.h"
 #include "ShiftItem.h"
 #include "ShiftSaveGame.h"
+#include "Subsystems/ShiftSaveSubsystem.h"
+#include "TestBridge/ShiftTestBridge.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/AudioComponent.h"
@@ -21,7 +22,9 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "GameFramework/PlayerController.h"
+#include "ShiftStore/Costumes/ShiftCostumeSubsystem.h"
 
 const FString AShiftStoreGameMode::PlayerSaveSlotName(TEXT("ShiftStoreSlot"));
 
@@ -151,6 +154,7 @@ void AShiftStoreGameMode::BeginPlay()
 
 	// If launched with -ShiftAutoStart or -ShiftSelfTest, jump straight into working state
 	const FString CmdLine = FCommandLine::Get();
+#if WITH_DEV_AUTOMATION_TESTS
 	bAutomatedSession = FParse::Param(*CmdLine, TEXT("ShiftSelfTest"))
 		|| FParse::Param(*CmdLine, TEXT("ShiftLocalizationTest"))
 		|| FParse::Param(*CmdLine, TEXT("ShiftFeedbackTest"))
@@ -168,6 +172,7 @@ void AShiftStoreGameMode::BeginPlay()
 		OpenLanguageSelection();
 		return;
 	}
+#endif
 	bHasSavedProgress = LoadProgress();
 
 	if (FParse::Param(*CmdLine, TEXT("ShiftAutoStart")))
@@ -184,10 +189,20 @@ void AShiftStoreGameMode::BeginPlay()
 		Phase = EShiftPhase::Title;
 		SelectedLanguage = ShiftLoc::CurrentLanguage();
 	}
-	if (FParse::Param(*CmdLine, TEXT("ShiftFeedbackTest")) || FParse::Param(*CmdLine, TEXT("ShiftPlaythroughTest")))
-	{
-		GetWorld()->SpawnActor<AShiftFeedbackTest>();
-	}
+	 if (FParse::Param(*CmdLine, TEXT("ShiftFeedbackTest")) ||
+	     FParse::Param(*CmdLine, TEXT("ShiftPlaythroughTest")))
+	 {
+	     if (!ShiftTestBridge::SpawnFeedbackTest.IsBound())
+	     {
+	         UE_LOG(LogTemp, Error,
+	             TEXT("ShiftFeedbackTest requested, but ShiftStoreTests module is not loaded."));
+	
+	         FPlatformMisc::RequestExitWithStatus(true, 1);
+	         return;
+	     }
+	
+	     ShiftTestBridge::SpawnFeedbackTest.ExecuteIfBound(this);
+	 }
 }
 
 void AShiftStoreGameMode::OpenLanguageSelection()
@@ -305,6 +320,16 @@ void AShiftStoreGameMode::BuildNightCustomerRoster()
 	}
 
 	// Shuffle arrival order after the first customer so repeat runs cannot memorize who is a monster.
+	// 洗牌后再分配，index 即到达顺序
+	if (UShiftCostumeSubsystem* Costumes = GetGameInstance()->GetSubsystem<UShiftCostumeSubsystem>())
+	{
+		for (int32 i = 0; i < ActiveNightCustomers.Num(); ++i)
+		{
+			FShiftCustomerSpec& C = ActiveNightCustomers[i];
+			C.CostumeId = Costumes->PickFor(NightIndex, i, C.bMonster);
+		}
+	}
+
 	for (int32 i = ActiveNightCustomers.Num() - 1; i > 1; --i)
 	{
 		ActiveNightCustomers.Swap(i, FMath::RandRange(1, i));
@@ -740,7 +765,7 @@ void AShiftStoreGameMode::ActivateBreakerBox()
 	{
 		C->AttractToNoise(ShiftData::BreakerLocation);
 	}
-	SetStatusBanner(TEXT("Emergency Breaker pulled! Normal lights & layout restored for 10s — The noise drew the entity toward the corridor!"), 4.5f);
+	SetStatusBanner(TEXT("Emergency Breaker pulled! Normal lights & layout restored for 10s 鈥?The noise drew the entity toward the corridor!"), 4.5f);
 }
 
 void AShiftStoreGameMode::OnTaskCompleted(AShiftTaskTarget* Task)
@@ -796,6 +821,7 @@ void AShiftStoreGameMode::TrySpawnNextCustomer()
 	if (Cust)
 	{
 		Cust->Init(CSpec);
+		Cust->ApplyCostume(CSpec.CostumeId);
 		ActiveCustomer = Cust;
 		PlayExternalOrSynthesizedCue(TEXT("door_chime.wav"), 740.f, 0.22f, 0.25f); // Door chime
 		SetStatusBanner(TEXT("Door chime: A customer has entered the store. Prioritize customer service!"), 3.5f);
@@ -993,66 +1019,103 @@ void AShiftStoreGameMode::TriggerGameOver(const FString& Reason)
 
 const FString& AShiftStoreGameMode::ProgressSlotName() const
 {
-	return bSelfTestRunning ? SelfTestSaveSlotName : PlayerSaveSlotName;
+    return bSelfTestRunning
+        ? SelfTestSaveSlotName
+        : UShiftSaveSubsystem::DefaultSlotName();
 }
 
 bool AShiftStoreGameMode::SaveProgress()
 {
-	if (UShiftSaveGame* SG = Cast<UShiftSaveGame>(UGameplayStatics::CreateSaveGameObject(UShiftSaveGame::StaticClass())))
-	{
-		SG->SavedNightIndex = FMath::Min(NightIndex + (Phase == EShiftPhase::Dawn ? 1 : 0), ShiftData::Nights().Num() - 1);
-		SG->CumulativeIncome = Income;
-		SG->CumulativeLosses = Losses;
-		SG->StatsVersion = 1;
-		SG->bEndingStatsComplete = bEndingStatsComplete;
-		SG->TotalMonstersWarded = TotalMonstersWarded;
-		SG->TotalShiftsTriggered = TotalShiftsTriggered;
-		SG->NightStartWarded = Phase == EShiftPhase::Dawn && NightIndex == ShiftData::Nights().Num() - 1 ? CheckpointWarded : TotalMonstersWarded;
-		SG->NightStartShifts = Phase == EShiftPhase::Dawn && NightIndex == ShiftData::Nights().Num() - 1 ? CheckpointShifts : TotalShiftsTriggered;
-		return UGameplayStatics::SaveGameToSlot(SG, ProgressSlotName(), 0);
-	}
-	return false;
+    UShiftSaveSubsystem* Save = GetGameInstance()
+        ? GetGameInstance()->GetSubsystem<UShiftSaveSubsystem>()
+        : nullptr;
+
+    if (!Save) return false;
+
+    FShiftSaveSnapshot Snapshot;
+    Snapshot.NightIndex = FMath::Min(
+        NightIndex + (Phase == EShiftPhase::Dawn ? 1 : 0),
+        ShiftData::Nights().Num() - 1);
+    Snapshot.Income = Income;
+    Snapshot.Losses = Losses;
+    Snapshot.bEndingStatsComplete = bEndingStatsComplete;
+    Snapshot.TotalMonstersWarded = TotalMonstersWarded;
+    Snapshot.TotalShiftsTriggered = TotalShiftsTriggered;
+    Snapshot.NightStartWarded =
+        Phase == EShiftPhase::Dawn &&
+        NightIndex == ShiftData::Nights().Num() - 1
+            ? CheckpointWarded
+            : TotalMonstersWarded;
+    Snapshot.NightStartShifts =
+        Phase == EShiftPhase::Dawn &&
+        NightIndex == ShiftData::Nights().Num() - 1
+            ? CheckpointShifts
+            : TotalShiftsTriggered;
+
+    const FString Slot = bSelfTestRunning
+        ? SelfTestSaveSlotName
+        : UShiftSaveSubsystem::DefaultSlotName();
+
+    return Save->Save(Snapshot, Slot);
 }
 
 bool AShiftStoreGameMode::LoadProgress()
 {
-	NightIndex = 0;
-	Income = 0.f;
-	Losses = 0.f;
-	TotalMonstersWarded = 0;
-	TotalShiftsTriggered = 0;
-	bEndingStatsComplete = true;
-	if (UGameplayStatics::DoesSaveGameExist(ProgressSlotName(), 0))
-	{
-		if (UShiftSaveGame* SG = Cast<UShiftSaveGame>(UGameplayStatics::LoadGameFromSlot(ProgressSlotName(), 0)))
-		{
-			NightIndex = FMath::Clamp(SG->SavedNightIndex, 0, ShiftData::Nights().Num() - 1);
-			Income = SG->CumulativeIncome;
-			Losses = SG->CumulativeLosses;
-			TotalMonstersWarded = SG->StatsVersion > 0 ? SG->NightStartWarded : 0;
-			TotalShiftsTriggered = SG->StatsVersion > 0 ? SG->NightStartShifts : 0;
-			bEndingStatsComplete = SG->StatsVersion > 0 ? SG->bEndingStatsComplete : NightIndex == 0;
-			return true;
-		}
-	}
-	return false;
-}
+    UShiftSaveSubsystem* Save = GetGameInstance()
+        ? GetGameInstance()->GetSubsystem<UShiftSaveSubsystem>()
+        : nullptr;
 
+    if (!Save) return false;
+
+    FShiftSaveSnapshot Snapshot;
+    const FString Slot = bSelfTestRunning
+        ? SelfTestSaveSlotName
+        : UShiftSaveSubsystem::DefaultSlotName();
+
+    if (!Save->Load(Snapshot, Slot)) return false;
+
+    NightIndex = FMath::Clamp(
+        Snapshot.NightIndex, 0, ShiftData::Nights().Num() - 1);
+    Income = Snapshot.Income;
+    Losses = Snapshot.Losses;
+    TotalMonstersWarded = Snapshot.TotalMonstersWarded;
+    TotalShiftsTriggered = Snapshot.TotalShiftsTriggered;
+    bEndingStatsComplete = Snapshot.bEndingStatsComplete;
+    return true;
+}
 void AShiftStoreGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	TickDialogue(DeltaSeconds);
+	// if (FParse::Param(FCommandLine::Get(), TEXT("ShiftLocalizationTest")))
+	// {
+	// 	TickLocalizationTest(DeltaSeconds);
+	// 	return;
+	// }
+	// if (bSelfTestRunning)
+	// {
+	// 	TickSelfTest(DeltaSeconds);
+	// 	return;
+	// }
+	#if WITH_DEV_AUTOMATION_TESTS
 	if (FParse::Param(FCommandLine::Get(), TEXT("ShiftLocalizationTest")))
 	{
-		TickLocalizationTest(DeltaSeconds);
-		return;
-	}
-	if (bSelfTestRunning)
-	{
-		TickSelfTest(DeltaSeconds);
+		if (!ShiftTestBridge::LocalizationTick.IsBound())
+		{
+			UE_LOG(LogTemp, Error, TEXT("ShiftLocalizationTest module not loaded."));
+			FPlatformMisc::RequestExitWithStatus(true, 1);
+			return;
+		}
+
+		ShiftTestBridge::LocalizationTick.Execute(this, DeltaSeconds);
 		return;
 	}
 
+	if (bSelfTestRunning)
+	{
+		TickSelfTest(DeltaSeconds);
+	}
+	#endif
 	if (BannerTimer > 0.f) { BannerTimer = FMath::Max(0.f, BannerTimer - DeltaSeconds); }
 
 	// Keep procedural refrigeration hum buffer fed
@@ -1184,3 +1247,4 @@ void AShiftStoreGameMode::ShiftSkipNight()
 	Phase = EShiftPhase::Dawn;
 	SaveProgress();
 }
+

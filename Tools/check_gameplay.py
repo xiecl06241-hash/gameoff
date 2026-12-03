@@ -72,3 +72,11 @@ if __name__ == '__main__':
     verification.mkdir(exist_ok=True)
     shutil.copy2(passed, verification / 'gameplay_selftest.json')
     shutil.copy2(negative, verification / 'gameplay_selftest_failure.json')
+
+if args.self_test:
+    exe = next(Path("Builds/Windows").rglob("ShiftStore.exe"))
+    result = subprocess.run([
+        str(exe), "-NullRHI", "-unattended",
+        "-ShiftSelfTest", "-ShiftSelfTestExit"
+    ])
+    raise SystemExit(result.returncode)

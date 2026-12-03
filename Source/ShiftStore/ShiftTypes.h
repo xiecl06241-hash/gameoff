@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
@@ -68,6 +68,7 @@ struct FShiftCustomerSpec
 	FString Line;              // what the customer says when asking for help
 	FString AnomalyHint;       // subtle contradictory tell hinting at MonsterSku before reveal
 	EDisguiseTell Tell = EDisguiseTell::None;
+	FName CostumeId; 
 };
 
 struct FShiftTaskSpot
@@ -105,20 +106,20 @@ enum class EShiftDialogueEvent : uint8 { WorkStart, WitnessReveal, Grabbed, Esca
 namespace ShiftData
 {
 	inline constexpr ECollisionChannel CustomerCollisionChannel = ECC_GameTraceChannel2;
-	const TArray<FShiftProduct>& Products();
-	const FShiftProduct* FindProduct(FName Sku);
-	FString ProductLabel(FName Sku);
+	SHIFTSTORE_API const TArray<FShiftProduct>& Products();
+	SHIFTSTORE_API const FShiftProduct* FindProduct(FName Sku);
+	SHIFTSTORE_API FString ProductLabel(FName Sku);
 	/** Returns the shifted SKU when shelves/coolers swap stock during an active Shift. */
-	FName ShiftedSku(FName NormalSku);
+	SHIFTSTORE_API FName ShiftedSku(FName NormalSku);
 	/** Returns the rulebook counter-product SKU for a disguised entity's visual tell. */
-	FName CounterSkuForTell(EDisguiseTell Tell);
+	SHIFTSTORE_API FName CounterSkuForTell(EDisguiseTell Tell);
 
-	const TArray<FShiftTaskSpot>& TaskSpots();
-	const TArray<FShiftTaskSpot>& AnomalySpots();
-	const TArray<FVector>& BrowsePoints();
-	const TArray<FVector>& LostItemSpots();
-	const TArray<FVector>& RestockSpots();
-	const TArray<FShiftNightSpec>& Nights();
+	SHIFTSTORE_API const TArray<FShiftTaskSpot>& TaskSpots();
+	SHIFTSTORE_API const TArray<FShiftTaskSpot>& AnomalySpots();
+	SHIFTSTORE_API const TArray<FVector>& BrowsePoints();
+	SHIFTSTORE_API const TArray<FVector>& LostItemSpots();
+	SHIFTSTORE_API const TArray<FVector>& RestockSpots();
+	SHIFTSTORE_API const TArray<FShiftNightSpec>& Nights();
 
 	// Store landmarks (cm, X east, Y into the store, Z up).
 	inline const FVector OutsideDoor(800.f, -260.f, 100.f);
@@ -136,3 +137,4 @@ namespace ShiftData
 	constexpr float OverdueRecover = 6.f;
 	constexpr float OnTimeRecover = 2.f;
 }
+

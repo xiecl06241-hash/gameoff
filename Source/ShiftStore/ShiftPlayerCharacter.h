@@ -31,6 +31,11 @@ public:
 	void DropHeldItem();
 	void ConsumeHeldItem();
 
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Test-only path for the Enhanced Input interaction state. */
+	void TestSetInteract(bool bPressed);
+#endif
+
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> FirstPersonCamera;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> HoldMount;
 

@@ -114,3 +114,9 @@ jobs:
           path: ci-${{ github.run_id }}-${{ github.run_attempt }}/Saved/QA/
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Packaged self test
+        run: python Tools/check_gameplay.py --self-test
+
+      - name: Verify no test module in package
+        run: python Tools/check_gameplay.py --verify-no-tests

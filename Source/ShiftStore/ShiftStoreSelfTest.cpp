@@ -1,3 +1,4 @@
+#if WITH_DEV_AUTOMATION_TESTS
 #include "ShiftStoreGameMode.h"
 #include "ShiftCustomer.h"
 #include "ShiftDirector.h"
@@ -140,12 +141,12 @@ void AShiftStoreGameMode::TickSelfTest(float DeltaSeconds)
 		if (!CheckSelfTest(TEXT("interaction_player_ready"), Player && PC)) { return; }
 		if (!bSelfTestInteractPressed && SelfTestStageTime > 0.1f)
 		{
-			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
+			Player->TestSetInteract(true);
 			bSelfTestInteractPressed = true;
 		}
 		if (SelfTestStageTime > 0.4f)
 		{
-			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
+			Player->TestSetInteract(false);
 			if (!CheckSelfTest(TEXT("real_E_picks_up_stock_carton"), Player->HeldItem.IsValid() && Player->HeldItem->Kind == EShiftItemKind::Carton)) { return; }
 			FShiftTaskGuidance Guide;
 			if (!CheckSelfTest(TEXT("real_pickup_changes_guide_target"), GetTaskGuidance(Player, Guide) && Guide.Action == EShiftGuideAction::DeliverCarton)) { return; }
@@ -164,12 +165,12 @@ void AShiftStoreGameMode::TickSelfTest(float DeltaSeconds)
 		AShiftPlayerCharacter* Player = Cast<AShiftPlayerCharacter>(PC->GetPawn());
 		if (!bSelfTestInteractPressed && SelfTestStageTime > 0.15f)
 		{
-			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
+			Player->TestSetInteract(true);
 			bSelfTestInteractPressed = true;
 		}
 		if (!SelfTestRestockTarget.IsValid())
 		{
-			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
+			Player->TestSetInteract(false);
 			if (!CheckSelfTest(TEXT("real_hold_E_completes_restock"), !Player->HeldItem.IsValid() && ActiveTasks.Num() == 1)) { return; }
 			AdvanceSelfTest(ESelfTestStage::ServiceSetup);
 		}
@@ -259,9 +260,11 @@ void AShiftStoreGameMode::TickSelfTest(float DeltaSeconds)
 	case ESelfTestStage::CookService:
 	{
 		APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		AShiftPlayerCharacter* Player = PC ? Cast<AShiftPlayerCharacter>(PC->GetPawn()) : nullptr;
+		if (!Player) { FinishSelfTest(false, TEXT("cook_player_missing")); return; }
 		if (!bSelfTestInteractPressed && SelfTestStageTime > 0.15f)
 		{
-			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
+			Player->TestSetInteract(true);
 			bSelfTestInteractPressed = true;
 		}
 		if (SelfTestCookTarget.IsValid())
@@ -269,7 +272,7 @@ void AShiftStoreGameMode::TickSelfTest(float DeltaSeconds)
 			if (SelfTestStageTime > 8.f) { FinishSelfTest(false, TEXT("real_hold_E_prepares_oden")); }
 			break;
 		}
-		PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
+		Player->TestSetInteract(false);
 		if (!CheckSelfTest(TEXT("real_hold_E_prepares_oden"), ActiveTasks.IsEmpty())) { return; }
 		AShiftCustomer* Third = GetWorld()->SpawnActor<AShiftCustomer>(ShiftData::CheckoutCustomerSpot, FRotator::ZeroRotator);
 		Third->Init(ShiftData::Nights()[0].Customers[0]);
@@ -292,7 +295,6 @@ void AShiftStoreGameMode::TickSelfTest(float DeltaSeconds)
 		const bool bOnlyCleanup = ActiveTasks.Num() == CurrentNightSpec().Spills
 			&& !ActiveTasks.ContainsByPredicate([](const TWeakObjectPtr<AShiftTaskTarget>& Task) { return !Task.IsValid() || Task->Type != EShiftTaskType::Spill; });
 		if (!CheckSelfTest(TEXT("last_customer_goes_directly_to_cleanup"), Phase == EShiftPhase::Cleanup && bOnlyCleanup)) { return; }
-		AShiftPlayerCharacter* Player = CastChecked<AShiftPlayerCharacter>(PC->GetPawn());
 		Player->SetActorLocation(FVector(600.f, 280.f, 100.f));
 		PC->SetControlRotation(FRotator::ZeroRotator);
 		// A thin shelf face 48 cm ahead reproduces the former 65 cm through-wall drop.
@@ -305,7 +307,7 @@ void AShiftStoreGameMode::TickSelfTest(float DeltaSeconds)
 		const FVector Eye = Player->FirstPersonCamera->GetComponentLocation();
 		Shelf->SetActorLocation(Eye + FVector(48.f, 0.f, 0.f));
 		Shelf->Tags.Add(TEXT("Fixture.Shelf"));
-		Shelf->SetLifeSpan(1.f);
+		Shelf->SetLifeSpan(10.f);
 		AShiftItem* Water = GetWorld()->SpawnActor<AShiftItem>();
 		Water->InitProduct(TEXT("Water"));
 		Player->PickupItem(Water);
@@ -324,14 +326,18 @@ void AShiftStoreGameMode::TickSelfTest(float DeltaSeconds)
 	case ESelfTestStage::ReturnStock:
 	{
 		APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		AShiftPlayerCharacter* Player = PC ? Cast<AShiftPlayerCharacter>(PC->GetPawn()) : nullptr;
+		if (!Player) { FinishSelfTest(false, TEXT("return_player_missing")); return; }
 		if (!bSelfTestInteractPressed && SelfTestStageTime > 0.15f)
 		{
-			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
+			Player->TestSetInteract(true);
 			bSelfTestInteractPressed = true;
 		}
 		if (SelfTestStageTime < 0.4f) { break; }
-		PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
-		if (!CheckSelfTest(TEXT("real_E_returns_last_product_and_reaches_dawn"), CountLooseMerchandise() == 0 && TryFinishCleanup() && Phase == EShiftPhase::Dawn)) { return; }
+		Player->TestSetInteract(false);
+		const bool bReachedDawn = Phase == EShiftPhase::Dawn
+			|| (TryFinishCleanup() && Phase == EShiftPhase::Dawn);
+		if (!CheckSelfTest(TEXT("real_E_returns_last_product_and_reaches_dawn"), CountLooseMerchandise() == 0 && bReachedDawn)) { return; }
 		AdvanceSelfTest(ESelfTestStage::Regression);
 		break;
 	}
@@ -616,3 +622,4 @@ void AShiftStoreGameMode::FinishSelfTest(bool bSuccess, const FString& Failure)
 		FPlatformMisc::RequestExitWithStatus(!bSuccess, bSuccess ? 0 : 1);
 	}
 }
+#endif

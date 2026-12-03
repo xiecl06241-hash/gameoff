@@ -77,12 +77,14 @@ public:
 	float StunTimer = 0.f;
 	bool bWitnessedReveal = true;
 	bool bSeeingPlayer = false;
+	void ApplyCostume(FName CostumeId);
 
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	bool bCostumeApplied = false;
 	bool UpdatePlayerBlock(float DeltaSeconds, const FVector& Direction);
 	bool bBlockedByPlayer = false;
 	float BlockedSeconds = 0.f;

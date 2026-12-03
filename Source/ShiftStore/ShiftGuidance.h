@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 
@@ -17,6 +17,7 @@ struct FShiftRouteResult
 namespace ShiftGuidance
 {
 	// Store aisle/door anchors, joined only when a player-sized capsule can walk between them.
-	FShiftRouteResult FindRoute(UWorld* World, APawn* Player, AActor* TargetActor, const FVector& Target, bool bRequireExactGoal = false);
-	bool CanWalkSegment(UWorld* World, APawn* Player, AActor* TargetActor, const FVector& Start, const FVector& End);
+	SHIFTSTORE_API FShiftRouteResult FindRoute(UWorld* World, APawn* Player, AActor* TargetActor, const FVector& Target, bool bRequireExactGoal = false);
+	SHIFTSTORE_API bool CanWalkSegment(UWorld* World, APawn* Player, AActor* TargetActor, const FVector& Start, const FVector& End);
 }
+

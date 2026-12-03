@@ -1,3 +1,4 @@
+using System.IO;
 using UnrealBuildTool;
 
 public class ShiftStoreTests : ModuleRules
@@ -11,6 +12,7 @@ public class ShiftStoreTests : ModuleRules
             "Core",
             "CoreUObject",
             "Engine",
+            "InputCore",
             "ShiftStore",
             "UMG",
             "Slate",
@@ -19,7 +21,12 @@ public class ShiftStoreTests : ModuleRules
 
         PrivateDependencyModuleNames.AddRange(new string[]
         {
+            "Json",
             "Projects"
         });
+
+        // Runtime headers live directly in Source/ShiftStore (no Public/Private split).
+        PrivateIncludePaths.Add(
+            Path.Combine(ModuleDirectory, "..", "ShiftStore"));
     }
 }

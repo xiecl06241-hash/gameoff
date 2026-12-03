@@ -6,6 +6,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/ConfigCacheIni.h"
+#include "TestBridge/ShiftTestBridge.h"
 
 void AShiftPlayerController::BeginPlay()
 {
@@ -298,8 +299,32 @@ void AShiftPlayerController::Tick(float DeltaSeconds)
 			PreviousMenuMouse = Mouse;
 		}
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("ShiftPauseTest"))) { TickPauseTest(); }
-	if (FParse::Param(FCommandLine::Get(), TEXT("ShiftSensitivityTest"))) { TickSensitivityTest(); }
+	//if (FParse::Param(FCommandLine::Get(), TEXT("ShiftPauseTest"))) { TickPauseTest(); }
+	#if WITH_DEV_AUTOMATION_TESTS
+	if (FParse::Param(FCommandLine::Get(), TEXT("ShiftPauseTest")))
+	{
+		if (!ShiftTestBridge::PauseTick.IsBound())
+		{
+			UE_LOG(LogTemp, Error, TEXT("ShiftPauseTest module not loaded."));
+			FPlatformMisc::RequestExitWithStatus(true, 1);
+			return;
+		}
+
+		ShiftTestBridge::PauseTick.Execute(this, DeltaSeconds);
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("ShiftSensitivityTest")))
+	{
+		if (!ShiftTestBridge::SensitivityTick.IsBound())
+		{
+			UE_LOG(LogTemp, Error, TEXT("ShiftSensitivityTest module not loaded."));
+			FPlatformMisc::RequestExitWithStatus(true, 1);
+			return;
+		}
+
+		ShiftTestBridge::SensitivityTick.Execute(this, DeltaSeconds);
+	}
+	#endif
 }
 
 void AShiftPlayerController::UIResume()
