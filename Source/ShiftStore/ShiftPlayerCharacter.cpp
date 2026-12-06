@@ -62,7 +62,6 @@ void AShiftPlayerCharacter::BeginPlay()
 	if (GM->Phase == EShiftPhase::LanguageSelection)
 	{
 		GM->OpenLanguageSelection();
-		return;
 	}
 
 	// 只有真正进入游戏时才强制 GameOnly。
@@ -376,12 +375,12 @@ void AShiftPlayerCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 
-	// UMG 标题 / 语言弹窗 / 第一晚对话由 UMG 处理，禁止旧的按键逻辑重复响应。
+	// The startup language picker still uses Canvas and the input path below.
+	// UMG owns the title and first-night dialogue, so suppress duplicate input there.
 	if (AShiftPlayerController* ShiftPC = Cast<AShiftPlayerController>(PC))
 	{
 		if (!GM->IsAutomatedSession() && ShiftPC->UsesUMG()
 			&& (GM->Phase == EShiftPhase::Title
-				|| GM->Phase == EShiftPhase::LanguageSelection
 				|| (GM->Phase == EShiftPhase::NightIntro && GM->NightIndex == 0)))
 		{
 			ResetTransientInput();
