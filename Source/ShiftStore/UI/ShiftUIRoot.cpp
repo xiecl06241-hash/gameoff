@@ -73,6 +73,7 @@ void UShiftRootWidget::Refresh()
 		if (Screen == 1 && Title)
 		{
 			Title->RefreshTexts();
+			Title->FocusMainButton();
 		}
 	}
 

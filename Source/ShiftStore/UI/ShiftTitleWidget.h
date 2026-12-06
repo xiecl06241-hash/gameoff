@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Input/Reply.h"
 #include "ShiftTitleWidget.generated.h"
 
 class UButton;
@@ -17,11 +18,18 @@ class SHIFTSTORE_API UShiftTitleWidget : public UUserWidget
 
 public:
 	virtual void NativeConstruct() override;
+	virtual FReply NativeOnPreviewKeyDown(
+		const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnKeyDown(
+		const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 	void ShowLanguagePopupOnce();
 	void RefreshTexts();
+	void FocusMainButton();
 
 private:
+	static constexpr int32 MainButtonCount = 3;
+
 	UPROPERTY(meta=(BindWidget))
 	TObjectPtr<UVerticalBox> MainPanel;
 
@@ -61,5 +69,11 @@ private:
 	void CloseSettings();
 	void OnLanguageChanged();
 
+	UButton* MainButtonAt(int32 Index) const;
+	void SyncFocusedMainButton();
+	void FocusMainButtonIndex(int32 Index);
+	FReply HandleTitleKey(const FKeyEvent& InKeyEvent);
+
+	int32 FocusedMainIndex = 0;
 	bool bLanguagePromptShown = false;
 };

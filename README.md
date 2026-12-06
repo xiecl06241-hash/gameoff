@@ -8,21 +8,21 @@
 
 ## 快速启动 / Quick Start
 
-**[下载 v0.5 Windows 免安装版](https://github.com/xiecl06241-hash/gameoff/releases/download/v0.5/ShiftStore-v0.5-Windows-x64.zip)** · [版本说明与已知问题](Docs/RELEASES/v0.5.md)
+**[下载最新 Windows 免安装版](https://github.com/xiecl06241-hash/gameoff/releases/latest)** · [历史版本说明 (v0.5)](Docs/RELEASES/v0.5.md)
 
 **先确认你拿到的是打包版还是源码。** `Builds/` 被 Git 忽略，**克隆本仓库或下载 GitHub 的 Source code ZIP，都不会附带 `ShiftStore.exe`**。下面的启动文件在本机完成打包后，或拿到独立 Windows 打包版后才会存在。
 
 ### 已有 Windows 打包版：直接玩
 
 1. 将打包版**完整解压**到一个文件夹，保留所有子目录。
-2. 在解压后的 `Windows` 目录中双击 **`ShiftStore.exe`**；也可双击同目录的 **`启动正常场景.cmd`**，以 **1920×1080 全屏**启动。开发工作区中的对应位置是 **`Builds/Windows/ShiftStore.exe`**。
+2. 在解压后的 `Windows` 目录中双击 **`ShiftStore.exe`**；也可双击同目录的 **`Play-SHIFT-24.cmd`**，以 **1920×1080 全屏**启动。开发工作区中的对应位置是 **`Builds/Windows/ShiftStore.exe`**。
 3. 选择语言：**1 English／2 日本語／3 繁體中文／4 简体中文**。点击选项，或按数字键选择后按 `Enter` 确认。
 4. 标题页按 **`Space`／`E`／`Enter` 开始新游戏，从第一晚开始**；按 **`C` 继续已有存档**。进入夜晚说明页后，再按 `Space`／`Enter` 开始操作。
 5. 使用 **WASD 移动、Shift 冲刺、鼠标观察、E 交互或长按做任务**。按 **Tab** 从口袋掏出／放回《夜班守则纸条》（第 1/2/3 晚渐进 1/2/3 条），面对异常顾客按 **R** 主动拒单驱离；按 **Q** 窥视这家店残留的旧影（现代便利店 ↔ 原址中式老宅灵堂，别看太久）。按 **V** 切换日常任务指引，按 **Esc** 打开暂停菜单与鼠标灵敏度设置。
 
 试玩打包版无需安装 UE、Visual Studio 或 Python。**不要只复制单个 EXE**，游戏还需要同目录下的 `ShiftStore/`、`Engine/` 等配套文件。
 
-**For players:** extract the entire Windows build, then run `Windows/ShiftStore.exe` or `Windows/启动正常场景.cmd`. Select a language, then press `Space` / `E` / `Enter` for a new game at Night 1, or `C` to continue. Keep the entire build folder together. UE and Python are not required to play. A source checkout does **not** include the executable; see the build instructions below.
+**For players:** extract the entire Windows build, then run `Windows/ShiftStore.exe` or `Windows/Play-SHIFT-24.cmd`. Select a language (mouse, `Up`/`Down`, or `1`–`4` + `Enter`), then press `Space` / `E` / `Enter` (or click **START GAME**) for a new game at Night 1, or `C` to continue. Keep the entire build folder together. UE and Python are not required to play. A source checkout does **not** include the executable; see the build instructions below.
 
 ### 启动文件和工程入口在哪？
 
@@ -31,9 +31,8 @@
 | 文件 / 目录 | 用途 |
 | --- | --- |
 | **`Builds/Windows/ShiftStore.exe`** | 打包后的游戏启动程序，玩家从这里开始 |
-| **`Builds/Windows/启动正常场景.cmd`** | 正常游玩入口，指定 1080p 全屏 |
-| `Builds/Windows/启动异常场景.cmd` | 开发用异常灯光与布局预览入口；首次游玩请选择正常场景 |
-| `Builds/Windows/操作说明.txt` | 随打包版提供的操作说明 |
+| **`Builds/Windows/Play-SHIFT-24.cmd`** | 正常游玩入口，指定 1920×1080 全屏启动主地图 |
+| `Builds/Windows/README.txt` | 随打包版提供的中英双语启动与操作说明 |
 | **[ShiftStore.uproject](ShiftStore.uproject)** | UE 编辑器工程入口，用于开发、编辑与编辑器内试玩 |
 | [Content/ShiftStore/Maps/Normal.umap](Content/ShiftStore/Maps/Normal.umap) | 游戏默认主地图，UE 资源路径为 `/Game/ShiftStore/Maps/Normal` |
 | [Source/ShiftStore/](Source/ShiftStore/) | C++ 玩法实现；无需逐个运行这些源文件 |

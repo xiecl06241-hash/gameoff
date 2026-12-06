@@ -20,7 +20,7 @@ for p in (out/'Windows').rglob('*'):
     rel=p.relative_to(out/'Windows')
     if p.is_file() and 'Saved' not in rel.parts and p.suffix.lower()!='.pdb' and not p.name.startswith('Manifest_'):
         runtime.append((p,'Windows/'+rel.as_posix()))
-required=['Windows/ShiftStore.exe','Windows/启动正常场景.cmd','Windows/启动异常场景.cmd','Windows/ShiftStore/Binaries/Win64/ShiftStore.exe']
+required=['Windows/ShiftStore.exe','Windows/Play-SHIFT-24.cmd','Windows/README.txt','Windows/Licenses/Noto-SIL-OFL-1.1.txt','Windows/ShiftStore/Binaries/Win64/ShiftStore.exe']
 assert all(n in {name for _,name in runtime} for n in required)
 results=[archive(out/'ShiftStore-Windows.zip',runtime)]
 source=[]
