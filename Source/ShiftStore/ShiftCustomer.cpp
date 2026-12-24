@@ -398,6 +398,17 @@ void AShiftCustomer::BeginLeaving()
 
 void AShiftCustomer::ApplyMonsterVisuals()
 {
+	OnMonsterTransformStart();          // 先让 BP 处理旧网格
+	if (!bAutomatedTest) {
+		if (UShiftCostumeSubsystem* Costumes = GetGameInstance()
+			? GetGameInstance()->GetSubsystem<UShiftCostumeSubsystem>() : nullptr)
+		{
+			if (const FShiftCostumeEntry* Reveal = Costumes->Find(TEXT("monster_reveal")))
+			{
+				Costumes->ApplyTo(GetMesh(), *Reveal);
+			}
+		}
+	}
 	if (USkeletalMeshComponent* Skel = GetMesh())
 	{
 		Skel->SetRelativeLocation(FVector(0.f, 0.f, -88.f));
@@ -744,4 +755,7 @@ void AShiftCustomer::ApplyCostume(FName CostumeId)
 	{
 		bCostumeApplied = Costumes->ApplyTo(GetMesh(), *Entry);
 	}
+}
+void AShiftCustomer::OnCustomerReady_Implementation()
+{
 }

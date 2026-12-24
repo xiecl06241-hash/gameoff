@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+CLIENT_CONFIG = 'Development'
 
 
 def main():
@@ -69,7 +70,7 @@ def main():
     if args.cook_only:
         run('WindowsCook', [
             os.environ['COMSPEC'], '/d', '/c', str(uat), 'BuildCookRun',
-            project, '-noP4', '-platform=Win64', '-clientconfig=Development',
+            project, '-noP4', '-platform=Win64', f'-clientconfig={CLIENT_CONFIG}',
             '-build', '-cook', '-stage', '-pak', '-iostore',
             '-AdditionalCookerOptions=-SkipZenStore',
             '-utf8output', '-unattended'
@@ -79,7 +80,7 @@ def main():
 
     run('WindowsPackage', [
         os.environ['COMSPEC'], '/d', '/c', str(uat), 'BuildCookRun',
-        project, '-noP4', '-platform=Win64', '-clientconfig=Development',
+        project, '-noP4', '-platform=Win64', f'-clientconfig={CLIENT_CONFIG}',
         '-build', '-cook', '-stage', '-pak', '-iostore', '-archive',
         '-archivedirectory=' + str(ROOT / 'Builds'),
         '-AdditionalCookerOptions=-SkipZenStore', '-CrashReporter',
@@ -92,6 +93,10 @@ def main():
     if not exe.is_file():
         raise FileNotFoundError(f'Packaging did not produce {exe}')
 
+    record = logs / 'package_config.json'
+    record.write_text(
+        json.dumps({'client_config': CLIENT_CONFIG}, indent=2) + '\n', encoding='utf-8')
+    print(f'Recorded package config ({CLIENT_CONFIG}): {record}', flush=True)
     print(f'Package created: {exe}', flush=True)
 
 

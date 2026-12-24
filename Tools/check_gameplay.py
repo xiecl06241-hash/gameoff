@@ -1,10 +1,17 @@
-"""Run packaged regression checks, including the deliberately failing test path."""
+"""Run packaged regression checks, including the deliberately failing test path.
+
+Default: run the passing and deliberately failing self-test cases.
+--self-test: run only the passing packaged self-test.
+--verify-no-tests: fail when a Shipping package still contains the ShiftStoreTests module.
+"""
 from pathlib import Path
+import argparse
 import hashlib
 import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +20,11 @@ OUT = ROOT / 'Saved/QA'
 OUT.mkdir(parents=True, exist_ok=True)
 LOCAL = Path(os.environ['LOCALAPPDATA']) / 'ShiftStore/Saved'
 SAVED_DIRS = (ROOT / 'Saved', ROOT / 'Builds/Windows/ShiftStore/Saved', LOCAL)
+PACKAGE_CONFIG = OUT / 'package_config.json'
+
+# ShiftStore.Target.cs only drops ShiftStoreTests from Shipping builds; non-Shipping
+# packages intentionally carry it so Tools/check_*.py can drive the packaged game.
+TEST_MODULE_MARKERS = ('FEEDBACK_CHECK', 'LOCALIZATION_CHECK', 'PAUSE_CHECK', 'SENSITIVITY_CHECK')
 
 
 def player_saves():
@@ -64,19 +76,74 @@ def run_case(force_failure=False):
     return target
 
 
-if __name__ == '__main__':
+def package_client_config():
+    if not PACKAGE_CONFIG.exists():
+        raise SystemExit(
+            f'{PACKAGE_CONFIG} is missing; run .github/scripts/build_windows.py before --verify-no-tests')
+    return json.loads(PACKAGE_CONFIG.read_text(encoding='utf-8'))['client_config']
+
+
+def find_test_marker(data):
+    for name in TEST_MODULE_MARKERS:
+        if name.encode('ascii') in data or name.encode('utf-16-le') in data:
+            return name
+    return None
+
+
+def verify_no_tests():
+    config = package_client_config()
+    if config != 'Shipping':
+        print(f'{config} package intentionally contains the ShiftStoreTests module; '
+              'skipping the test-module scan.', flush=True)
+        return 0
+
+    package = ROOT / 'Builds/Windows'
+    assert package.is_dir(), f'{package} is missing'
+    problems = []
+    for path in package.rglob('*'):
+        if not path.is_file():
+            continue
+        if 'ShiftStoreTests' in path.name:
+            problems.append(f'staged test module file: {path.relative_to(ROOT)}')
+            continue
+        if path.suffix.lower() not in ('.exe', '.dll'):
+            continue
+        marker = find_test_marker(path.read_bytes())
+        if marker:
+            problems.append(f'{path.relative_to(ROOT)}: contains test module marker {marker}')
+    if problems:
+        print('\n'.join(problems), file=sys.stderr)
+        return 1
+    print('Shipping package contains no ShiftStoreTests module.', flush=True)
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--self-test', action='store_true',
+                      help='run only the passing packaged self-test')
+    mode.add_argument('--verify-no-tests', action='store_true',
+                      help='fail when a Shipping package still contains the ShiftStoreTests module')
+    args = parser.parse_args()
+
+    if args.verify_no_tests:
+        return verify_no_tests()
+
     assert EXE.exists(), 'Build the Windows package first'
+    if args.self_test:
+        run_case()
+        return 0
+
     passed = run_case()
     negative = run_case(force_failure=True)
     verification = ROOT / 'Verification'
     verification.mkdir(exist_ok=True)
     shutil.copy2(passed, verification / 'gameplay_selftest.json')
     shutil.copy2(negative, verification / 'gameplay_selftest_failure.json')
+    return 0
 
-if args.self_test:
-    exe = next(Path("Builds/Windows").rglob("ShiftStore.exe"))
-    result = subprocess.run([
-        str(exe), "-NullRHI", "-unattended",
-        "-ShiftSelfTest", "-ShiftSelfTestExit"
-    ])
-    raise SystemExit(result.returncode)
+
+if __name__ == '__main__':
+    raise SystemExit(main())

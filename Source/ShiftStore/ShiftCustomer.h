@@ -77,7 +77,18 @@ public:
 	float StunTimer = 0.f;
 	bool bWitnessedReveal = true;
 	bool bSeeingPlayer = false;
+	UFUNCTION(BlueprintCallable, Category = "Shift|Costume")
 	void ApplyCostume(FName CostumeId);
+
+	/** Called after Init() and ApplyCostume(); override in Blueprint/Lua for final appearance setup. */
+	UFUNCTION(BlueprintNativeEvent, Category = "Shift|Customer")
+	void OnCustomerReady();
+	virtual void OnCustomerReady_Implementation();
+
+
+/** 怪物显形、切换模型之前触发；蓝图里可销毁顾客专属的附加网格 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Shift|Customer")
+	void OnMonsterTransformStart();
 
 protected:
 	virtual void BeginPlay() override;

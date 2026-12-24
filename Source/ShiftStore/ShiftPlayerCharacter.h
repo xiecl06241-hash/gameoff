@@ -2,13 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
-#include "ShiftTypes.h"
+#include "ShiftTypes.h" 
+#include "Animation/AnimMontage.h"
 #include "ShiftPlayerCharacter.generated.h"
 
 class UCameraComponent;
 class AShiftItem;
 class AShiftTaskTarget;
-class AShiftCustomer;
+class AShiftCustomer; 
 class UInputAction;
 class UInputMappingContext;
 struct FInputActionValue;
@@ -35,6 +36,9 @@ public:
 	/** Test-only path for the Enhanced Input interaction state. */
 	void TestSetInteract(bool bPressed);
 #endif
+
+	UPROPERTY(EditDefaultsOnly, Category = "Animation")
+	UAnimMontage* AttackMontage; // 在蓝图中指定蒙太奇资产
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> FirstPersonCamera;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> HoldMount;
@@ -92,6 +96,7 @@ protected:
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 private:
+	void PlayerAttackMontage();
 	FVector ReleaseLocation(const AShiftItem& Item) const;
 	void UpdateGrabCamera(float DeltaSeconds);
 	bool bGrabCameraActive = false;

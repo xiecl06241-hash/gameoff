@@ -239,6 +239,18 @@ void AShiftPlayerCharacter::PickupItem(AShiftItem* Item)
 	Item->SetActorRelativeRotation(FRotator(0.f, -20.f, 0.f));
 }
 
+// 修复 E0020: 未定义标识符 "Getmesh"
+// 将 Getmesh() 替换为 GetMesh()
+void AShiftPlayerCharacter::PlayerAttackMontage()
+{
+	if (!AttackMontage) return;
+	if (UAnimInstance* AnimInst = GetMesh()->GetAnimInstance())
+	{
+		AnimInst->Montage_Play(AttackMontage, 1.0f);
+		bool bIsPlaying = AnimInst->Montage_IsPlaying(AttackMontage);
+	}
+}
+
 FVector AShiftPlayerCharacter::ReleaseLocation(const AShiftItem& Item) const
 {
 	const FVector Start = FirstPersonCamera->GetComponentLocation();

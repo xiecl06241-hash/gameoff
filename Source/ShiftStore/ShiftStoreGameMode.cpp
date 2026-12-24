@@ -105,6 +105,9 @@ AShiftStoreGameMode::AShiftStoreGameMode()
 
 	PlayerControllerClass = AShiftPlayerController::StaticClass();
 	HUDClass = AShiftHUD::StaticClass();
+
+	CustomerClass = TSoftClassPtr<AShiftCustomer>(FSoftObjectPath(
+		TEXT("/Game/ShiftStore/Blueprints/BP_ShiftCustomer.BP_ShiftCustomer_C")));
 }
 
 const FShiftNightSpec& AShiftStoreGameMode::CurrentNightSpec() const
@@ -817,11 +820,17 @@ void AShiftStoreGameMode::TrySpawnNextCustomer()
 	const FShiftCustomerSpec& CSpec = Roster[NextCustomerIdx++];
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	AShiftCustomer* Cust = GetWorld()->SpawnActor<AShiftCustomer>(ShiftData::OutsideDoor, FRotator(0.f, 90.f, 0.f), SP);
+	UClass* SpawnClass = AShiftCustomer::StaticClass();
+	if (UClass* OverrideClass = CustomerClass.LoadSynchronous())
+	{
+		SpawnClass = OverrideClass;
+	}
+	AShiftCustomer* Cust = GetWorld()->SpawnActor<AShiftCustomer>(SpawnClass, ShiftData::OutsideDoor, FRotator(0.f, 90.f, 0.f), SP);
 	if (Cust)
 	{
 		Cust->Init(CSpec);
 		Cust->ApplyCostume(CSpec.CostumeId);
+		Cust->OnCustomerReady();
 		ActiveCustomer = Cust;
 		PlayExternalOrSynthesizedCue(TEXT("door_chime.wav"), 740.f, 0.22f, 0.25f); // Door chime
 		SetStatusBanner(TEXT("Door chime: A customer has entered the store. Prioritize customer service!"), 3.5f);

@@ -6,6 +6,7 @@ public class ShiftStore : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.Add("Json");
+		PrivateDependencyModuleNames.Add("UnLua");
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{

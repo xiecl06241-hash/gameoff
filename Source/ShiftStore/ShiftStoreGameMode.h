@@ -78,6 +78,9 @@ public:
 	UFUNCTION(Exec) void ShiftForceState(int32 bShifted);
 	UFUNCTION(Exec) void ShiftSkipNight();
 
+	UPROPERTY(EditDefaultsOnly, Category = "Shift")
+	TSoftClassPtr<class AShiftCustomer> CustomerClass;
+
 #if WITH_DEV_AUTOMATION_TESTS
 	void ShiftRunSelfTest();
 #endif
