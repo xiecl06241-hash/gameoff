@@ -49,6 +49,12 @@ private:
 	UPROPERTY(meta=(BindWidget))
 	TObjectPtr<UShiftLanguagePopup> LanguagePopup;
 
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> QuitButton;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> QuitLabel;
+
 	UFUNCTION()
 	void OnStart();
 
@@ -57,6 +63,9 @@ private:
 
 	UFUNCTION()
 	void OnLanguage();
+
+	UFUNCTION()
+	void OnQuit();
 
 	void CloseSettings();
 	void OnLanguageChanged();

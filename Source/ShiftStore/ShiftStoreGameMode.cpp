@@ -831,6 +831,7 @@ void AShiftStoreGameMode::TrySpawnNextCustomer()
 		Cust->Init(CSpec);
 		Cust->ApplyCostume(CSpec.CostumeId);
 		Cust->OnCustomerReady();
+		Cust->RandomizeOutfit();
 		ActiveCustomer = Cust;
 		PlayExternalOrSynthesizedCue(TEXT("door_chime.wav"), 740.f, 0.22f, 0.25f); // Door chime
 		SetStatusBanner(TEXT("Door chime: A customer has entered the store. Prioritize customer service!"), 3.5f);

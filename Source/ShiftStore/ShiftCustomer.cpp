@@ -394,11 +394,18 @@ void AShiftCustomer::BeginLeaving()
 	StoreRoute.Empty();
 	ConsumeMovementInputVector();
 	GetCharacterMovement()->StopMovementImmediately();
+
+	// Clear the disguise-tell offset applied while waiting for help (floating / head tilt).
+	if (USkeletalMeshComponent* Skel = GetMesh())
+	{
+		Skel->SetRelativeLocation(FVector(0.f, 0.f, -88.f));
+		Skel->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+	}
 }
 
 void AShiftCustomer::ApplyMonsterVisuals()
 {
-	OnMonsterTransformStart();          // 先让 BP 处理旧网格
+	DestroyOutfitMeshes();
 	if (!bAutomatedTest) {
 		if (UShiftCostumeSubsystem* Costumes = GetGameInstance()
 			? GetGameInstance()->GetSubsystem<UShiftCostumeSubsystem>() : nullptr)
@@ -758,4 +765,67 @@ void AShiftCustomer::ApplyCostume(FName CostumeId)
 }
 void AShiftCustomer::OnCustomerReady_Implementation()
 {
+}
+
+void AShiftCustomer::RandomizeOutfit()
+{
+	TArray<USkeletalMeshComponent*> OutfitMeshes;
+	GetComponents<USkeletalMeshComponent>(OutfitMeshes);
+
+	auto ByTag = [&OutfitMeshes](FName Tag)
+	{
+		TArray<USkeletalMeshComponent*> Out;
+		for (USkeletalMeshComponent* Comp : OutfitMeshes)
+		{
+			if (Comp && Comp->ComponentHasTag(Tag)) { Out.Add(Comp); }
+		}
+		return Out;
+	};
+
+	auto PickOne = [](const TArray<USkeletalMeshComponent*>& Options)
+	{
+		for (USkeletalMeshComponent* Comp : Options) { Comp->SetVisibility(false, true); }
+		if (Options.Num() > 0)
+		{
+			Options[FMath::RandRange(0, Options.Num() - 1)]->SetVisibility(true, true);
+		}
+	};
+
+	PickOne(ByTag(FName(TEXT("OutfitPants"))));
+	PickOne(ByTag(FName(TEXT("OutfitTop"))));
+	PickOne(ByTag(FName(TEXT("OutfitShoes"))));
+
+	for (USkeletalMeshComponent* Comp : ByTag(FName(TEXT("OutfitJacket"))))
+	{
+		Comp->SetVisibility(FMath::FRand() < 0.5f, true);
+	}
+	for (USkeletalMeshComponent* Comp : ByTag(FName(TEXT("OutfitChain"))))
+	{
+		Comp->SetVisibility(FMath::FRand() < 0.35f, true);
+	}
+}
+
+void AShiftCustomer::DestroyOutfitMeshes()
+{
+	static const FName OutfitTags[] = {
+		FName(TEXT("OutfitPants")), FName(TEXT("OutfitTop")), FName(TEXT("OutfitJacket")),
+		FName(TEXT("OutfitChain")), FName(TEXT("OutfitShoes"))
+	};
+
+	TArray<USkeletalMeshComponent*> OutfitMeshes;
+	GetComponents<USkeletalMeshComponent>(OutfitMeshes);
+	for (USkeletalMeshComponent* Comp : OutfitMeshes)
+	{
+		if (!IsValid(Comp) || Comp == GetMesh()) { continue; }
+		bool bOutfit = false;
+		for (const FName& Tag : OutfitTags)
+		{
+			if (Comp->ComponentHasTag(Tag)) { bOutfit = true; break; }
+		}
+		if (!bOutfit) { continue; }
+		Comp->SetVisibility(false, true);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetComponentTickEnabled(false);
+		Comp->DestroyComponent();
+	}
 }

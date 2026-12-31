@@ -35,7 +35,7 @@
       "id": "monster_reveal",
       "name": "Revealed Entity",
       "mesh": "/Game/Whisper/Base_Mesh/SK_Whisper.SK_Whisper",
-      "anim": "/Game/Whisper/Anims/ABP_Whisper.ABP_Whisper_C",
+      "anim": "/Game/Whisper/Animations/ABP_Whisper.ABP_Whisper_C",
       "material": "/Game/Whisper/Materials/Mat_Whisper_Body.Mat_Whisper_Body"
     }
   ]

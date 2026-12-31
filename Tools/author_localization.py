@@ -6,6 +6,7 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 # Columns: English source key, Simplified Chinese, Japanese, Traditional Chinese.
 ENTRIES = [
+
     ("START GAME", "开始游戏", "ゲーム開始", "開始遊戲"),
     ("SETTINGS", "设置", "設定", "設定"),
     ("LANGUAGE", "语言", "言語", "語言"),

@@ -85,6 +85,14 @@ public:
 	void OnCustomerReady();
 	virtual void OnCustomerReady_Implementation();
 
+	/** Randomly toggles Outfit* tagged components (cosmetic, called once after spawn). */
+	UFUNCTION(BlueprintCallable, Category = "Shift|Costume")
+	void RandomizeOutfit();
+
+	/** Destroys Outfit*-tagged clothing components before the monster form is applied. */
+	UFUNCTION(BlueprintCallable, Category = "Shift|Costume")
+	void DestroyOutfitMeshes();
+
 
 /** 怪物显形、切换模型之前触发；蓝图里可销毁顾客专属的附加网格 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Shift|Customer")

@@ -3,6 +3,7 @@
 #include "../ShiftLocalization.h"
 #include "../ShiftStoreGameMode.h"
 #include "ShiftLanguagePopup.h"
+#include "../ShiftPlayerController.h"
 #include "ShiftSettingsWidget.h"
 
 #include "Components/Button.h"
@@ -24,6 +25,10 @@ void UShiftTitleWidget::NativeConstruct()
 	if (LanguageButton)
 	{
 		LanguageButton->OnClicked.AddDynamic(this, &UShiftTitleWidget::OnLanguage);
+	}
+	if (QuitButton)
+	{
+		QuitButton->OnClicked.AddDynamic(this, &UShiftTitleWidget::OnQuit);
 	}
 
 	if (SettingsPanel)
@@ -54,6 +59,10 @@ void UShiftTitleWidget::RefreshTexts()
 	if (LanguageLabel)
 	{
 		LanguageLabel->SetText(FText::FromString(ShiftLoc::Text(TEXT("LANGUAGE"))));
+	}
+	if (QuitLabel)
+	{
+		QuitLabel->SetText(FText::FromString(ShiftLoc::Text(TEXT("QUIT GAME"))));
 	}
 }
 
@@ -121,4 +130,13 @@ void UShiftTitleWidget::OnLanguage()
 void UShiftTitleWidget::OnLanguageChanged()
 {
 	RefreshTexts();
+}
+
+void UShiftTitleWidget::OnQuit()
+{
+	if (AShiftPlayerController* PC = Cast<AShiftPlayerController>(GetOwningPlayer()))
+	{
+		PC->UIQuit();
+	}
+	
 }
