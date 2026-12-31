@@ -16,11 +16,18 @@
 ## Bug修复
 
 [只有R键生效Bug](./Docs/test/SHIFT-001-只有R键生效.md)
-[顾客蓝图子类未生成](./Docs/test/SHIFT-002-顾客蓝图子类未生成.md)
+  
+
+[顾客蓝图子类未生成](./Docs/test/SHIFT-002-顾客蓝图子类未生成.md)  
+
 [变身清理事件时序冲突](./Docs/test/SHIFT-003-变身清理事件时序冲突.md)
+
 [E键异常](./Docs/test/SHIFT-004-E键自测输入注入假阴性.md)
+
 [空格跳过对话触发异常](./Docs/test/SHIFT-005-空格跳过对话一次触发两次.md)
+
 [打包后软引用资产缺失](./Docs/test/SHIFT-006-打包后软引用资产缺失.md)
+
 
 ## 后续优化方向
 - 剧情
